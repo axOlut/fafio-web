@@ -6,23 +6,38 @@ for d, _, fs in os.walk(ROOT):
     rel = os.path.relpath(d, ROOT)
     if rel.startswith(('.git', 'tools', 'docs', 'server')) or '/.' in rel: continue
     for f in sorted(fs):
-        if f in ('sw.js', 'README.md', '.nojekyll') or f.startswith('.') or f.startswith('zz_') or f == 'cases.txt': continue
+        if f in ('sw.js', 'README.md', '.nojekyll', 'CNAME') or f.startswith('.') or f.startswith('zz_') or f == 'cases.txt': continue
         files.append(os.path.normpath(os.path.join(rel, f)).replace(os.sep, '/'))
 files.sort()
 h = hashlib.sha256()
 for f in files: h.update(f.encode()); h.update(open(os.path.join(ROOT, f), 'rb').read())
 version = h.hexdigest()[:10]
-urls = ['./'] + [f for f in files]
+# Fichiers indispensables pour ouvrir l'application : mis en cache tout de suite, pour que FAFIO
+# soit installable sans attendre. Le reste (thèmes, captures, modèles) suit en arrière-plan.
+CORE_EXT = ('.html', '.js', '.mjs', '.css', '.webmanifest', '.woff2', '.woff', '.ttf')
+UI_FONTS = ('fonts/f_poppins_r.ttf', 'fonts/f_poppins_b.ttf', 'fonts/f_playfair_b.ttf', 'fonts/vina_sans.ttf')
+def is_core(f):
+    if f.startswith('fonts/'):
+        return f in UI_FONTS  # les autres polices ne servent qu'aux documents exportés
+    return f.endswith(CORE_EXT) or f.startswith('img/icon') or f in ('img/apple-touch-icon.png', 'img/favicon.png', 'img/logo_fafio.png', 'img/bg_welcome.jpg')
+core = ['./'] + [f for f in files if is_core(f)]
+rest = [f for f in files if not is_core(f)]
 sw = f'''// Généré par tools/build_sw.py — garde FAFIO disponible hors ligne.
 const CACHE = "fafio-{version}";
-const FILES = {json.dumps(urls, indent=0)};
+const CORE = {json.dumps(core, indent=0)};
+const REST = {json.dumps(rest, indent=0)};
+
+// Chaque fichier est ajouté séparément : un fichier qui échoue (connexion coupée) ne bloque plus
+// l'installation du service worker, donc l'installation de l'application.
+const keep = (c, list) => Promise.allSettled(list.map((f) => c.add(f)));
 
 self.addEventListener("install", (e) => {{
-    e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+    e.waitUntil(caches.open(CACHE).then((c) => keep(c, CORE)).then(() => self.skipWaiting()));
 }});
 
 self.addEventListener("activate", (e) => {{
     e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+    caches.open(CACHE).then((c) => keep(c, REST));
 }});
 
 self.addEventListener("fetch", (e) => {{
@@ -34,4 +49,4 @@ self.addEventListener("fetch", (e) => {{
 }});
 '''
 open(os.path.join(ROOT, 'sw.js'), 'w').write(sw)
-print(version, len(files), 'fichiers')
+print(version, len(files), 'fichiers', len(core), 'essentiels')

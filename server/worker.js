@@ -65,17 +65,35 @@ async function loadWallet(env, key) {
 }
 const saveWallet = (env, key, w) => env.FAFIO.put("w:" + key, JSON.stringify(w));
 
-function refCode() {
-    const b = crypto.getRandomValues(new Uint8Array(6));
+const REF_LEN = 3; // codes de parrainage courts : 3 caractères, lettres et chiffres (ex. K7P)
+
+function refCode(len = REF_LEN) {
+    const b = crypto.getRandomValues(new Uint8Array(len));
     return [...b].map((x) => CODE_CHARS[x % CODE_CHARS.length]).join("");
+}
+
+/** Code libre et unique ; 4 caractères seulement si les codes à 3 caractères venaient à manquer. */
+async function freeRefCode(env) {
+    for (let i = 0; i < 40; i++) {
+        const ref = refCode(i < 30 ? REF_LEN : REF_LEN + 1);
+        if (!(await env.FAFIO.get("ref:" + ref))) return ref;
+    }
+    return refCode(REF_LEN + 2);
 }
 
 /** Portefeuille de l'appareil ; créé au premier appel avec les crédits de bienvenue (+ les anciens crédits locaux, plafonnés). */
 async function getWallet(env, key, migrate = 0) {
     let w = await loadWallet(env, key);
-    if (w) return w;
-    let ref = refCode();
-    for (let i = 0; i < 4 && (await env.FAFIO.get("ref:" + ref)); i++) ref = refCode();
+    if (w) {
+        // Anciens codes à 6 caractères : l'appareil reçoit un code court, l'ancien reste valable.
+        if (w.ref && w.ref.length > REF_LEN + 1) {
+            w.ref = await freeRefCode(env);
+            await env.FAFIO.put("ref:" + w.ref, key);
+            await saveWallet(env, key, w);
+        }
+        return w;
+    }
+    const ref = await freeRefCode(env);
     w = { credits: WELCOME + Math.max(0, Math.min(50, parseInt(migrate, 10) || 0)), created: Date.now(), ref, by: null, first: false, ads: { day: "", n: 0 } };
     await env.FAFIO.put("ref:" + ref, key);
     await saveWallet(env, key, w);

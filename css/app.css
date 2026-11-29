@@ -318,3 +318,13 @@ details.faq p { margin: 10px 0 0; color: var(--muted); }
 .code-box { font: 600 17px/1.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .06em; text-align: center; padding: 12px; border-radius: 14px; background: var(--primary-soft); color: var(--on-primary-soft); user-select: all; word-break: break-all; }
 .ref-banner { border: 1.5px solid var(--primary-soft); }
 .ref-banner .row .input { flex: 1; min-width: 0; }
+
+/* Code de parrainage : champ court, centré, lisible */
+.ref-input{font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;font-size:22px;font-weight:700;letter-spacing:.45em;text-align:center;text-transform:uppercase;padding-left:calc(14px + .45em)}
+.ref-input::placeholder{letter-spacing:.3em;font-weight:400;opacity:.5}
+.ref-row{display:flex;gap:8px;align-items:stretch}
+.ref-row .ref-input{flex:1;min-width:0;max-width:220px}
+.ref-row .btn{flex:none}
+@media (max-width:420px){.ref-row{flex-direction:column}.ref-row .ref-input{max-width:none}.ref-row .btn{width:100%}}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.code-box{letter-spacing:.12em}

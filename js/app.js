@@ -899,6 +899,20 @@ function codeField(placeholder) {
     return h("input", { class: "input", placeholder, autocapitalize: "characters", spellcheck: "false" });
 }
 
+/** Champ du code de parrainage : 3 caractères, lettres et chiffres, en majuscules, bien lisible. */
+const REF_CHARS = /[^ABCDEFGHJKMNPQRSTUVWXYZ2-9]/g;
+function refField(onReady) {
+    const input = h("input", { class: "input ref-input", placeholder: "• • •", maxlength: "4", autocapitalize: "characters",
+        autocomplete: "off", autocorrect: "off", spellcheck: "false", inputmode: "text", "aria-label": s("ref_friend_ph") });
+    input.addEventListener("input", () => {
+        const v = input.value.toUpperCase().replace(REF_CHARS, "").slice(0, 4);
+        if (v !== input.value) input.value = v;
+        if (onReady) onReady(v.length >= 3);
+    });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && input.value.length >= 3 && input.form == null) input.dispatchEvent(new CustomEvent("submit-code")); });
+    return input;
+}
+
 /** Il manque des crédits : les moyens d'en obtenir. */
 function creditsDialog(need, have) {
     return new Promise((resolve) => {
@@ -930,7 +944,8 @@ function creditsCard() {
     const draw = () => {
         const st = Pro.state();
         const code = codeField(s("pro_code_label"));
-        const friend = codeField(s("ref_friend_ph"));
+        let friendBtn = null;
+        const friend = refField((ok) => { if (friendBtn) friendBtn.disabled = !ok; });
         const restoreIn = codeField("FAF-XXXX-XXXX-XXXX-XXXX");
         const act = (fn, ok) => async () => {
             if (!Pro.online()) { toast(s("pro_offline")); return; }
@@ -951,7 +966,7 @@ function creditsCard() {
                 h("button", { class: "btn", style: { width: "100%" }, onClick: shareReferral }, icon("share"), s("ref_invite")),
                 st.canRefer !== false ? h("div", { class: "small muted", style: { marginTop: "6px" } }, s("ref_friend_title")) : null,
                 st.canRefer !== false ? friend : null,
-                st.canRefer !== false ? h("button", { class: "btn soft", style: { width: "100%" }, onClick: act(async () => { if (!friend.value.trim()) return null; await Pro.referral(friend.value); return s("ref_ok"); }) }, s("ref_friend_btn")) : null),
+                st.canRefer !== false ? (friendBtn = h("button", { class: "btn soft", style: { width: "100%" }, disabled: true, onClick: act(async () => { if (friend.value.length < 3) return null; await Pro.referral(friend.value); return s("ref_ok"); }) }, s("ref_friend_btn"))) : null),
             h("div", { class: "card stack-s" },
                 h("div", { class: "title-m" }, s("backup_title")),
                 h("div", { class: "small muted" }, s("backup_explain")),
@@ -972,16 +987,19 @@ function creditsCard() {
 function referralBanner() {
     const st = Pro.state();
     if (!Pro.online() || st.canRefer === false || Settings.get("ref.hide", "") === "1") return null;
-    const input = codeField(s("ref_friend_ph"));
+    let btn = null;
+    const input = refField((ok) => { if (btn) btn.disabled = !ok; });
+    const send = async () => {
+        if (input.value.length < 3) return;
+        try { await Pro.referral(input.value); toast(s("ref_ok")); card.remove(); } catch (e) { toast(s("pro_code_error", e.message)); }
+    };
+    input.addEventListener("submit-code", send);
     const card = h("div", { class: "card stack-s ref-banner" },
         h("div", { class: "row" }, h("div", { class: "grow title-m" }, s("ref_banner_title")),
             h("button", { class: "icon-btn", "aria-label": s("cancel"), onClick: () => { Settings.set("ref.hide", "1"); card.remove(); } }, "✕")),
         h("div", { class: "small muted" }, s("ref_banner_text")),
-        h("div", { class: "row", style: { gap: "8px" } }, input,
-            h("button", { class: "btn", onClick: async () => {
-                if (!input.value.trim()) return;
-                try { await Pro.referral(input.value); toast(s("ref_ok")); card.remove(); } catch (e) { toast(s("pro_code_error", e.message)); }
-            } }, s("ref_friend_btn"))));
+        h("div", { class: "ref-row" }, input,
+            (btn = h("button", { class: "btn", disabled: true, onClick: send }, s("ref_friend_btn")))));
     return card;
 }
 

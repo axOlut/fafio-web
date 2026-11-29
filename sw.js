@@ -1,8 +1,55 @@
 // Généré par tools/build_sw.py — garde FAFIO disponible hors ligne.
-const CACHE = "fafio-7e3ae12692";
-const FILES = [
+const CACHE = "fafio-a0bff962f2";
+const CORE = [
 "./",
-"CNAME",
+"css/app.css",
+"fonts/f_playfair_b.ttf",
+"fonts/f_poppins_b.ttf",
+"fonts/f_poppins_r.ttf",
+"fonts/vina_sans.ttf",
+"img/apple-touch-icon.png",
+"img/bg_welcome.jpg",
+"img/favicon.png",
+"img/icon-128.png",
+"img/icon-144.png",
+"img/icon-192.png",
+"img/icon-256.png",
+"img/icon-384.png",
+"img/icon-48.png",
+"img/icon-512.png",
+"img/icon-72.png",
+"img/icon-96.png",
+"img/icon-maskable-512.png",
+"img/logo_fafio.png",
+"index.html",
+"js/app.js",
+"js/data/pro.js",
+"js/data/storage.js",
+"js/doc.js",
+"js/docx.js",
+"js/export/canvasutil.js",
+"js/export/chart.js",
+"js/export/cv.js",
+"js/export/exporter.js",
+"js/export/fonts.js",
+"js/export/mathdraw.js",
+"js/export/pdf.js",
+"js/forms/catalog.js",
+"js/forms/examples.js",
+"js/forms/model.js",
+"js/forms/science.js",
+"js/forms/themes.js",
+"js/i18n.js",
+"js/math.js",
+"js/pptx.js",
+"js/rich.js",
+"js/ui/icons.js",
+"js/ui/rich.js",
+"js/ui/style.js",
+"js/util.js",
+"manifest.webmanifest"
+];
+const REST = [
 "assets/pptx/presProps.xml",
 "assets/pptx/slideLayout1.xml",
 "assets/pptx/slideMaster1.xml",
@@ -76,7 +123,6 @@ const FILES = [
 "assets/themes/vertjaune_slide.jpg",
 "assets/themes/vertjaune_sthumb.jpg",
 "assets/themes/vertjaune_thumb.jpg",
-"css/app.css",
 "fonts/f_carlito_b.ttf",
 "fonts/f_carlito_r.ttf",
 "fonts/f_ebgaramond_b.ttf",
@@ -95,60 +141,27 @@ const FILES = [
 "fonts/f_nunito_r.ttf",
 "fonts/f_opensans_b.ttf",
 "fonts/f_opensans_r.ttf",
-"fonts/f_playfair_b.ttf",
 "fonts/f_playfair_r.ttf",
-"fonts/f_poppins_b.ttf",
-"fonts/f_poppins_r.ttf",
 "fonts/f_raleway_b.ttf",
 "fonts/f_raleway_r.ttf",
 "fonts/f_robotoslab_b.ttf",
 "fonts/f_robotoslab_r.ttf",
-"fonts/vina_sans.ttf",
-"img/apple-touch-icon.png",
-"img/bg_welcome.jpg",
-"img/favicon.png",
-"img/icon-192.png",
-"img/icon-512.png",
-"img/icon-maskable-512.png",
-"img/logo_fafio.png",
 "img/logo_fafio_full.jpg",
 "img/shot-narrow.png",
-"img/shot-wide.png",
-"index.html",
-"js/app.js",
-"js/data/pro.js",
-"js/data/storage.js",
-"js/doc.js",
-"js/docx.js",
-"js/export/canvasutil.js",
-"js/export/chart.js",
-"js/export/cv.js",
-"js/export/exporter.js",
-"js/export/fonts.js",
-"js/export/mathdraw.js",
-"js/export/pdf.js",
-"js/forms/catalog.js",
-"js/forms/examples.js",
-"js/forms/model.js",
-"js/forms/science.js",
-"js/forms/themes.js",
-"js/i18n.js",
-"js/math.js",
-"js/pptx.js",
-"js/rich.js",
-"js/ui/icons.js",
-"js/ui/rich.js",
-"js/ui/style.js",
-"js/util.js",
-"manifest.webmanifest"
+"img/shot-wide.png"
 ];
 
+// Chaque fichier est ajouté séparément : un fichier qui échoue (connexion coupée) ne bloque plus
+// l'installation du service worker, donc l'installation de l'application.
+const keep = (c, list) => Promise.allSettled(list.map((f) => c.add(f)));
+
 self.addEventListener("install", (e) => {
-    e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+    e.waitUntil(caches.open(CACHE).then((c) => keep(c, CORE)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
     e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+    caches.open(CACHE).then((c) => keep(c, REST));
 });
 
 self.addEventListener("fetch", (e) => {
