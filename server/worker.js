@@ -520,7 +520,7 @@ const SIZES = {
     moyen: "moyen (3 parties de deux ou trois paragraphes, ou 10 diapositives environ)",
     long: "détaillé (4 ou 5 parties de trois paragraphes ou plus, avec sous-parties, ou 14 diapositives environ)",
 };
-const WIKI_UA = "FAFIO/1.0 (https://axolut.github.io/fafio-web/)";
+const WIKI_UA = "FAFIO/1.0 (https://fafio.axolut.net/)";
 
 /** Lit 1 ou 2 articles Wikipédia liés à l'idée (gratuit, sans clé). Renvoie { text, sources: [{ title, url }] }. */
 async function wikipedia(env, idea, lang) {
