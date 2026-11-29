@@ -17,7 +17,7 @@ import { css } from "./export/canvasutil.js";
 import { ensureFont } from "./export/fonts.js";
 
 const VERSION = "1.0.0";
-const CONTACT = { email: "infosaxolut@gmail.com", whatsapp: "237621659927", phone: "+237658809331" };
+const CONTACT = { email: "contact@axolut.net", whatsapp: "237621659927", phone: "+237658809331" };
 const ACCENT = { REPORTS: "#4F46E5", CV: "#0EA5E9", SLIDES: "#F97316", LETTERS: "#10B981", FORMS: "#A855F7", CHARTS: "#EF4444" };
 const MOD_STR = { REPORTS: "reports", CV: "cv", SLIDES: "slides", LETTERS: "letters", FORMS: "forms", CHARTS: "charts" };
 

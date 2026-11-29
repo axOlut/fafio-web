@@ -1,7 +1,8 @@
 // Généré par tools/build_sw.py — garde FAFIO disponible hors ligne.
-const CACHE = "fafio-9ce9cfb8ae";
+const CACHE = "fafio-7e3ae12692";
 const FILES = [
 "./",
+"CNAME",
 "assets/pptx/presProps.xml",
 "assets/pptx/slideLayout1.xml",
 "assets/pptx/slideMaster1.xml",
