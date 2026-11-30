@@ -473,6 +473,10 @@ async function fillRun(env, body, schema, text, files) {
     if (!idea) {
         system = "Tu remplis automatiquement un formulaire de document à partir des informations fournies (texte, photo ou document). " + common
             + "N'invente rien : n'utilise que ce qui figure dans la source et omets les champs inconnus. "
+            + "Lis TOUTE la source, jusqu'à la fin, et place chaque information dans le champ le plus proche, même si son intitulé est différent "
+            + "(par exemple : loisirs, hobbies ou passions → centres d'intérêt ; état civil, date de naissance, nationalité → les champs correspondants ; "
+            + "logiciels ou outils informatiques → informatique ; bénévolat ou associations → activités associatives ; stages et emplois → expériences). "
+            + "N'oublie aucune rubrique de la source. Si une information utile ne correspond à aucun champ, ajoute-la à la fin du champ de texte long le plus proche plutôt que de la perdre. "
             + "Corrige l'orthographe et la grammaire sans changer le sens. Garde l'ordre de la source. ";
     } else {
         const level = LEVELS[body.level] || LEVELS.lycee;

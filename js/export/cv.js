@@ -11,10 +11,10 @@ const INK = 0xFF1F2937, MUTED = 0xFF6B7280;
  * Les coordonnées restent toujours sur le côté, les expériences toujours dans la partie principale.
  * Même logique dans CvPainter.kt (application Android) et dans le Word (docx.js).
  */
-export const CV_MOVABLE = ["profile", "education", "skills", "languages", "interests", "references"];
-const PREFER = { profile: "main", education: "main", skills: "side", languages: "side", interests: "side", references: "main" };
-const SIDE_ORDER = ["profile", "education", "skills", "languages", "interests", "references"];
-const MAIN_ORDER = ["profile", "experience", "education", "skills", "languages", "interests", "references"];
+export const CV_MOVABLE = ["personal", "profile", "education", "skills", "computer", "languages", "certifications", "activities", "interests", "references"];
+const PREFER = { personal: "side", profile: "main", education: "main", skills: "side", computer: "side", languages: "side", certifications: "main", activities: "main", interests: "side", references: "main" };
+const SIDE_ORDER = ["personal", "profile", "education", "skills", "computer", "languages", "certifications", "activities", "interests", "references"];
+const MAIN_ORDER = ["personal", "profile", "experience", "education", "certifications", "skills", "computer", "languages", "activities", "interests", "references"];
 
 export class CvPainter {
     constructor(doc, pages, faces) {
@@ -147,6 +147,11 @@ export class CvPainter {
             const l = x, t = mid - s * 0.33, w = s, h = s * 0.66;
             c.strokeRect(l, t, w, h);
             c.beginPath(); c.moveTo(l, t); c.lineTo(l + w / 2, t + h / 2 + s * 0.05); c.lineTo(l + w, t); c.stroke();
+        } else if (kind === "web") {
+            const cx = x + s / 2, r = s * 0.45;
+            c.beginPath(); c.arc(cx, mid, r, 0, Math.PI * 2); c.stroke();
+            c.beginPath(); c.ellipse(cx, mid, r * 0.42, r, 0, 0, Math.PI * 2); c.stroke();
+            c.beginPath(); c.moveTo(cx - r, mid); c.lineTo(cx + r, mid); c.stroke();
         } else {
             const l = x + s * 0.22, t = mid - s / 2, w = s * 0.56, h = s, r = s * 0.12;
             c.beginPath(); c.moveTo(l + r, t); c.arcTo(l + w, t, l + w, t + h, r); c.arcTo(l + w, t + h, l, t + h, r); c.arcTo(l, t + h, l, t, r); c.arcTo(l, t, l + w, t, r); c.closePath(); c.stroke();
@@ -345,7 +350,8 @@ export class CvPainter {
     section(sec, side, first) {
         const cv = this.cv, model = this.model;
         const label = { profile: cv.lProfile, education: cv.lEducation, skills: cv.lSkills, languages: cv.lLanguages,
-            interests: cv.lInterests, references: cv.lReferences, experience: cv.lExperience }[sec];
+            interests: cv.lInterests, references: cv.lReferences, experience: cv.lExperience,
+            personal: cv.lPersonal, computer: cv.lComputer, certifications: cv.lCertifications, activities: cv.lActivities }[sec];
         if (side) {
             const x = this.sideX, w = this.sideW, ink = this.sideInk;
             const dotColor = model === "dark" ? WHITE : this.p;
@@ -361,6 +367,7 @@ export class CvPainter {
         if (sec === "profile" || sec === "references") out.push(this.paraItem(cv[sec], x, w, body, 5));
         else if (sec === "experience") cv.experience.forEach((e, i) => out.push(...this.entryItems(e, x, w, i === 0, false)));
         else if (sec === "education") cv.education.forEach((e, i) => out.push(...this.entryItems(e, x, w, i === 0, true)));
+        else if (sec === "personal") out.push(this.paraItem(cv[sec].join("\n"), x, w, body, 5));
         else if (model === "center") out.push(...this.gridItems(cv[sec], x, w));
         else if (this.sidebar && sec === "skills") out.push(...this.gridItems(cv[sec], x, w, 2));
         else out.push(this.paraItem(cv[sec].join("   |   "), x, w, body, 5));
@@ -421,7 +428,7 @@ export class CvPainter {
     mainItems() {
         const out = this.mainHead();
         let first = this.model !== "dark" && this.model !== "light";
-        const order = this.sidebar ? MAIN_ORDER : ["profile", "skills", "experience", "education", "languages", "interests", "references"];
+        const order = this.sidebar ? MAIN_ORDER : ["personal", "profile", "skills", "computer", "experience", "education", "certifications", "languages", "activities", "interests", "references"];
         for (const sec of order) {
             if (sec !== "experience" && !this.present(sec)) continue;
             if (sec === "experience" && !this.cv.experience.length) continue;

@@ -413,6 +413,7 @@ const REUNION = {
         F("org", L_ORG),
         F("subject", t("Objet de la réunion", "Meeting subject", "موضوع الاجتماع"), { required: true }),
         date(),
+        F("time", t("Heure (début – fin)", "Time (start – end)", "الوقت (البداية – النهاية)")),
         F("place", t("Lieu", "Place", "المكان")),
         F("chair", t("Présidée par", "Chaired by", "برئاسة")),
         F("attendees", t("Participants", "Attendees", "الحاضرون"), { type: LIST, hint: H_AUTHORS }),
@@ -442,6 +443,7 @@ const REUNION = {
         d.line(f.v("subject"), "CENTER", true);
         d.add(Block.divider());
         d.line(labelled(L_DATE.get(l), f.v("date")));
+        d.line(labelled(t("Heure", "Time", "الوقت").get(l), f.v("time")));
         d.line(labelled(t("Lieu", "Place", "المكان").get(l), f.v("place")));
         d.line(labelled(t("Présidée par", "Chaired by", "برئاسة").get(l), f.v("chair")));
         d.rubric(f.values, "attendees", t("Participants", "Attendees", "الحاضرون").get(l), "BULLETS", 2);
@@ -477,10 +479,18 @@ const CV = {
         F("phone", t("Téléphone", "Phone", "الهاتف"), { type: "PHONE" }),
         F("email", t("E-mail", "Email", "البريد الإلكتروني"), { type: "EMAIL" }),
         F("address", t("Adresse / ville", "Address / city", "العنوان / المدينة")),
+        F("website", t("LinkedIn / site web / portfolio", "LinkedIn / website / portfolio", "لينكدإن / موقع / معرض أعمال")),
+        F("birth", t("Date et lieu de naissance", "Date and place of birth", "تاريخ ومكان الميلاد")),
+        F("nationality", t("Nationalité", "Nationality", "الجنسية")),
+        F("marital", t("Situation matrimoniale", "Marital status", "الحالة الاجتماعية")),
+        F("license", t("Permis de conduire", "Driving licence", "رخصة القيادة"), { hint: t("Ex. : Permis B", "E.g. Category B", "مثال: رخصة ب") }),
         F("profile", t("Profil (quelques lignes sur toi)", "Profile (a few lines about you)", "نبذة عنك (بضعة أسطر)"), { type: ML }),
         F("skills", t("Compétences", "Skills", "المهارات"), { type: LIST, hint: H_ONE_PER_LINE }),
+        F("computer", t("Informatique (logiciels, outils)", "Computer skills (software, tools)", "المعلوميات (برامج، أدوات)"), { type: LIST, hint: H_ONE_PER_LINE }),
         F("languages", t("Langues", "Languages", "اللغات"), { type: LIST, hint: H_ONE_PER_LINE }),
-        F("interests", t("Centres d'intérêt", "Interests", "الاهتمامات"), { type: LIST, hint: H_ONE_PER_LINE }),
+        F("certifications", t("Certifications et formations complémentaires", "Certifications and additional training", "الشهادات والتكوينات الإضافية"), { type: LIST, hint: H_ONE_PER_LINE }),
+        F("activities", t("Activités associatives et bénévolat", "Volunteering and associations", "الأنشطة الجمعوية والتطوع"), { type: LIST, hint: H_ONE_PER_LINE }),
+        F("interests", t("Centres d'intérêt (loisirs)", "Interests (hobbies)", "الاهتمامات (الهوايات)"), { type: LIST, hint: H_ONE_PER_LINE }),
         F("references", t("Références", "References", "المراجع"), { type: ML }),
     ],
     groups: [
@@ -505,6 +515,11 @@ const CV = {
         const contacts = join([f.v("phone"), f.v("email"), f.v("address")], "  •  ");
         if (contacts) d.add(Block.para(contacts, "LEFT", false).setMuted());
         d.add(Block.divider());
+        const L_BIRTH = t("Né(e) le", "Born", "تاريخ ومكان الميلاد"), L_NAT = t("Nationalité", "Nationality", "الجنسية"),
+            L_MAR = t("Situation matrimoniale", "Marital status", "الحالة الاجتماعية"), L_LIC = t("Permis de conduire", "Driving licence", "رخصة القيادة");
+        const personal = [[L_BIRTH, "birth"], [L_NAT, "nationality"], [L_MAR, "marital"], [L_LIC, "license"]]
+            .filter(([, k]) => f.v(k)).map(([lb, k]) => `${lb.get(l)} : ${f.v(k)}`);
+        if (personal.length) { d.heading(t("Informations personnelles", "Personal details", "معلومات شخصية").get(l)); d.bullets(personal.join("\n")); }
         d.rubric(f.values, "profile", t("Profil", "Profile", "الملف الشخصي").get(l));
         const exp = f.items("experience");
         if (exp.length) d.heading(t("Expériences professionnelles", "Work experience", "الخبرات المهنية").get(l));
@@ -521,13 +536,17 @@ const CV = {
             if (sub) d.add(Block.para(sub, "LEFT", false).setMuted());
         });
         d.rubric(f.values, "skills", t("Compétences", "Skills", "المهارات").get(l), "BULLETS");
+        d.rubric(f.values, "computer", t("Informatique", "Computer skills", "المعلوميات").get(l), "BULLETS");
         d.rubric(f.values, "languages", t("Langues", "Languages", "اللغات").get(l), "BULLETS");
+        d.rubric(f.values, "certifications", t("Certifications", "Certifications", "الشهادات").get(l), "BULLETS");
+        d.rubric(f.values, "activities", t("Activités associatives", "Volunteering", "الأنشطة الجمعوية").get(l), "BULLETS");
         d.rubric(f.values, "interests", t("Centres d'intérêt", "Interests", "الاهتمامات").get(l), "BULLETS");
         d.rubric(f.values, "references", t("Références", "References", "المراجع").get(l));
         // Données structurées : le CV est dessiné selon le modèle choisi (bandeau, centré, barres latérales)
         const cv = new Cv();
         cv.name = f.v("name"); cv.job = f.v("job"); cv.photoRef = f.v("photo");
-        for (const [k, v] of [["loc", f.v("address")], ["mail", f.v("email")], ["phone", f.v("phone")]]) if (v) cv.contacts.push([k, v]);
+        for (const [k, v] of [["loc", f.v("address")], ["mail", f.v("email")], ["phone", f.v("phone")], ["web", f.v("website")]]) if (v) cv.contacts.push([k, v]);
+        cv.personal.push(...personal);
         cv.profile = f.v("profile"); cv.references = f.v("references");
         for (const e of exp) {
             const it = new CvItem();
@@ -542,6 +561,7 @@ const CV = {
             cv.education.push(it);
         }
         cv.skills.push(...lines(f.v("skills"))); cv.languages.push(...lines(f.v("languages"))); cv.interests.push(...lines(f.v("interests")));
+        cv.computer.push(...lines(f.v("computer"))); cv.certifications.push(...lines(f.v("certifications"))); cv.activities.push(...lines(f.v("activities")));
         cv.lContact = t("Coordonnées", "Contact", "معلومات الاتصال").get(l);
         cv.lProfile = t("Profil", "Profile", "الملف الشخصي").get(l);
         cv.lSkills = t("Compétences", "Skills", "المهارات").get(l);
@@ -550,6 +570,10 @@ const CV = {
         cv.lLanguages = t("Langues", "Languages", "اللغات").get(l);
         cv.lInterests = t("Centres d'intérêt", "Interests", "الاهتمامات").get(l);
         cv.lReferences = t("Références", "References", "المراجع").get(l);
+        cv.lPersonal = t("Informations personnelles", "Personal details", "معلومات شخصية").get(l);
+        cv.lComputer = t("Informatique", "Computer skills", "المعلوميات").get(l);
+        cv.lCertifications = t("Certifications", "Certifications", "الشهادات").get(l);
+        cv.lActivities = t("Activités associatives", "Volunteering", "الأنشطة الجمعوية").get(l);
         d.cv = cv;
         return d;
     },
@@ -647,6 +671,7 @@ const PITCH = {
         F("market", t("Marché et clients cibles", "Market and target customers", "السوق والعملاء المستهدفون"), { type: LIST, hint: H_ONE_PER_LINE }),
         F("model", t("Modèle économique", "Business model", "النموذج الاقتصادي"), { type: LIST, hint: H_ONE_PER_LINE }),
         F("competition", t("Concurrence et avantages", "Competition and edge", "المنافسة والمزايا"), { type: LIST, hint: H_ONE_PER_LINE }),
+        F("traction", t("Résultats déjà obtenus", "Traction so far", "النتائج المحققة"), { type: LIST, hint: H_ONE_PER_LINE }),
         F("team", t("L'équipe", "The team", "الفريق"), { type: LIST, hint: H_ONE_PER_LINE }),
         F("needs", t("Nos besoins", "What we need", "احتياجاتنا"), { type: LIST, hint: H_ONE_PER_LINE }),
         F("contact", t("Contact", "Contact", "التواصل")),
@@ -660,6 +685,7 @@ const PITCH = {
             ["market", t("Marché et clients", "Market and customers", "السوق والعملاء")],
             ["model", t("Modèle économique", "Business model", "النموذج الاقتصادي")],
             ["competition", t("Concurrence et avantages", "Competition and edge", "المنافسة والمزايا")],
+            ["traction", t("Résultats déjà obtenus", "Traction so far", "النتائج المحققة")],
             ["team", t("L'équipe", "The team", "الفريق")],
             ["needs", t("Nos besoins", "What we need", "احتياجاتنا")]].forEach(([id, label]) => {
             if (lines(f.v(id)).length || hasImg(f.values, id)) {

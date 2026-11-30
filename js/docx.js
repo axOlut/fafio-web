@@ -180,6 +180,7 @@ export function writeDocx(doc) {
     function cvSymbol(kind) {
         if (kind.equals("mail")) return "\u2709 ";
         if (kind.equals("phone")) return "\u2706 ";
+        if (kind.equals("web")) return "\u2295 ";
         return "\u2302 ";
     }
 
@@ -271,7 +272,7 @@ export function writeDocx(doc) {
     /** Colonne d'une rubrique de CV (modèles à barre latérale) : celle calculée pour le PDF (cv.place), sinon la place habituelle. */
     function cvWhere(sec) {
         let cv = doc.cv;
-        let def = { profile: "main", education: "main", skills: "side", languages: "side", interests: "side", references: "main" };
+        let def = { personal: "side", profile: "main", education: "main", skills: "side", computer: "side", languages: "side", certifications: "main", activities: "main", interests: "side", references: "main" };
         return (cv.place && cv.place[sec]) || def[sec];
     }
 
@@ -286,14 +287,16 @@ export function writeDocx(doc) {
         let cw = width - indent;
         let here = (sec) => !sidebar || cvWhere(sec) === "main";
         let para = (text) => cvPara("<w:spacing w:before=\"40\" w:after=\"60\"/>" + ind, run(text, false, false, hp(19), "1F2937", null));
-        let list = (label, items) => {
+        let list = (label, items, lines) => {
             if (items.isEmpty()) return;
             b.append(cvTitle(label, false, first, width)); first = false;
+            if (lines) { for (const it of items) b.append(para(it)); return; }
             if (model.equals("center")) b.append(cvGrid(items, cw));
             else b.append(para(items.join("   |   ")));
         };
+        if (here("personal")) list(cv.lPersonal, cv.personal, true);
         if (!cv.profile.isEmpty() && here("profile")) { b.append(cvTitle(cv.lProfile, false, first, width)); first = false; b.append(para(cv.profile)); }
-        if (!sidebar) list(cv.lSkills, cv.skills);
+        if (!sidebar) { list(cv.lSkills, cv.skills); list(cv.lComputer, cv.computer); }
         if (!cv.experience.isEmpty()) {
             b.append(cvTitle(cv.lExperience, false, first, width)); first = false;
             for (let i = 0; i < cv.experience.length; i++) b.append(cvEntry(cv.experience.get(i), width, indent, i == 0, false));
@@ -302,8 +305,11 @@ export function writeDocx(doc) {
             b.append(cvTitle(cv.lEducation, false, first, width)); first = false;
             for (let i = 0; i < cv.education.length; i++) b.append(cvEntry(cv.education.get(i), width, indent, i == 0, true));
         }
+        if (here("certifications")) list(cv.lCertifications, cv.certifications);
         if (sidebar && here("skills")) list(cv.lSkills, cv.skills);
+        if (sidebar && here("computer")) list(cv.lComputer, cv.computer);
         if (here("languages")) list(cv.lLanguages, cv.languages);
+        if (here("activities")) list(cv.lActivities, cv.activities);
         if (here("interests")) list(cv.lInterests, cv.interests);
         if (!cv.references.isEmpty() && here("references")) {
             b.append(cvTitle(cv.lReferences, false, first, width));
@@ -331,7 +337,7 @@ export function writeDocx(doc) {
             }
         }
         let text = (t, size, color, bold, before) => cvPara("<w:spacing w:before=\"" + before + "\" w:after=\"20\"/>", run(t, bold, false, hp(size), color, null));
-        for (const sec of ["profile", "education", "skills", "languages", "interests", "references"]) {
+        for (const sec of ["personal", "profile", "education", "skills", "computer", "languages", "certifications", "activities", "interests", "references"]) {
             if (cvWhere(sec) !== "side") continue;
             if (sec === "profile" || sec === "references") {
                 if (cv[sec].isEmpty()) continue;
@@ -351,7 +357,8 @@ export function writeDocx(doc) {
             } else {
                 let items = cv[sec];
                 if (items.isEmpty()) continue;
-                let label = sec === "skills" ? cv.lSkills : sec === "languages" ? cv.lLanguages : cv.lInterests;
+                let label = { skills: cv.lSkills, languages: cv.lLanguages, interests: cv.lInterests, personal: cv.lPersonal,
+                    computer: cv.lComputer, certifications: cv.lCertifications, activities: cv.lActivities }[sec];
                 b.append(cvTitle(label, true, first, width)); first = false;
                 b.append(cvBullets(items, ink, dot, 0));
             }

@@ -291,7 +291,8 @@ const IDEA_WIKI = ["tpe", "expose", "tp", "memoire"];
 const IDEA_SKIP = new Set(["institution", "org", "org_details", "faculty", "degree", "teacher", "supervisor", "supervisor_role", "supervisors", "tutor",
     "author", "author_info", "director", "jury", "date", "defense_date", "period", "city", "place", "sender", "sender_function", "sender_address",
     "sender_phone", "sender_email", "recipient", "company", "signatory", "signatory_function", "number", "reference", "copies", "attachments",
-    "contact", "course", "chair", "secretary", "attendees", "absents", "references", "signature"]);
+    "contact", "course", "chair", "secretary", "attendees", "absents", "references", "signature",
+    "birth", "nationality", "marital", "license", "website"]);
 const IDEA_SKIP_GROUPS = new Set(["members", "figures", "tables"]);
 const TODO_RE = /\[(à compléter|to be completed|يُستكمل)\]/g;
 const countTodo = (data) => {

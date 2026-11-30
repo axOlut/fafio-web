@@ -89,6 +89,8 @@ export class Cv {
         this.profile = ""; this.references = ""; this.experience = []; this.education = []; this.skills = []; this.languages = []; this.interests = [];
         this.lContact = "Coordonnées"; this.lProfile = "Profil"; this.lSkills = "Compétences"; this.lExperience = "Expérience professionnelle";
         this.lEducation = "Formation"; this.lLanguages = "Langues"; this.lInterests = "Centres d'intérêt"; this.lReferences = "Références";
+        this.personal = []; this.computer = []; this.certifications = []; this.activities = [];
+        this.lPersonal = "Informations personnelles"; this.lComputer = "Informatique"; this.lCertifications = "Certifications"; this.lActivities = "Activités associatives";
     }
 }
 
