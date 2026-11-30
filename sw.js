@@ -1,5 +1,5 @@
 // Généré par tools/build_sw.py — garde FAFIO disponible hors ligne.
-const CACHE = "fafio-a0bff962f2";
+const CACHE = "fafio-3e00ef2cc3";
 const CORE = [
 "./",
 "css/app.css",
@@ -148,7 +148,9 @@ const REST = [
 "fonts/f_robotoslab_r.ttf",
 "img/logo_fafio_full.jpg",
 "img/shot-narrow.png",
-"img/shot-wide.png"
+"img/shot-wide.png",
+"robots.txt",
+"sitemap.xml"
 ];
 
 // Chaque fichier est ajouté séparément : un fichier qui échoue (connexion coupée) ne bloque plus
