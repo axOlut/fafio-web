@@ -1047,8 +1047,12 @@ function settings() {
                 round(mail, "#4F46E5", "letter", s("contact_email")),
                 round(`https://wa.me/${CONTACT.whatsapp}`, "#25D366", "chat", s("contact_whatsapp")),
                 round(`tel:${CONTACT.phone}`, "#0EA5E9", "call", s("contact_call")))),
-        h("div", { class: "small muted", style: { textAlign: "center", margin: "18px 0" } }, s("version", VERSION + " (web)")))));
+        h("div", { class: "small muted", style: { textAlign: "center", margin: "18px 0 6px" } }, s("version", VERSION + " (web)")),
+        h("div", { style: { textAlign: "center", marginBottom: "18px" } }, h("a", { class: "small", href: privacyUrl(), target: "_blank", rel: "noopener" }, s("privacy"))))));
 }
+
+/** Politique de confidentialité (site axOlut), dans la langue de l'application. */
+const privacyUrl = () => (lang === "fr" ? "https://axolut.net/confidentialite/" : "https://axolut.net/en/privacy/");
 
 function faq() {
     const items = [1, 2, 3, 4, 5, 6].map((i) => h("details", { class: "faq" }, h("summary", {}, s("faq_q" + i)), h("p", {}, s("faq_a" + i))));
@@ -1059,7 +1063,8 @@ function about() {
     mount(h("div", { class: "screen" }, topbar(s("about"), () => go("settings")), h("div", { class: "scroll stack", style: { textAlign: "center" } },
         h("img", { src: "img/logo_fafio_full.jpg", alt: "FAFIO", style: { width: "220px", maxWidth: "70%", borderRadius: "24px", margin: "8px auto 0", display: "block" } }),
         h("div", { class: "small muted" }, s("version", VERSION + " (web)")),
-        h("p", {}, s("about_text")), h("p", { class: "muted" }, s("about_company")), h("p", { class: "small muted" }, s("rights")))));
+        h("p", {}, s("about_text")), h("p", { class: "muted" }, s("about_company")), h("p", { class: "small muted" }, s("rights")),
+        h("a", { class: "small", href: privacyUrl(), target: "_blank", rel: "noopener" }, s("privacy")))));
 }
 
 // ---------------------------------------------------------------- Navigation
