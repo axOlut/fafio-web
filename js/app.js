@@ -946,6 +946,7 @@ function creditsCard() {
         const code = codeField(s("pro_code_label"));
         let friendBtn = null;
         const friend = refField((ok) => { if (friendBtn) friendBtn.disabled = !ok; });
+        friend.id = "ref-field";
         const restoreIn = codeField("FAF-XXXX-XXXX-XXXX-XXXX");
         const act = (fn, ok) => async () => {
             if (!Pro.online()) { toast(s("pro_offline")); return; }
@@ -978,29 +979,27 @@ function creditsCard() {
                 restoreIn,
                 h("button", { class: "btn ghost", style: { width: "100%" }, onClick: act(async () => { if (!restoreIn.value.trim()) return null; await Pro.restore(restoreIn.value); return s("restore_ok"); }) }, s("restore_btn"))));
     };
+    if (focusRef) {
+        focusRef = false;
+        setTimeout(() => {
+            const f = document.getElementById("ref-field");
+            if (f) { f.scrollIntoView({ behavior: "smooth", block: "center" }); f.focus({ preventScroll: true }); }
+        }, 250);
+    }
     draw();
     if (Pro.online()) Pro.refresh().then(draw).catch(() => {});
     return box;
 }
 
 /** Accueil : saisir le code d'un ami, tant qu'aucun document n'a été créé. */
+/** Accueil : rappel discret et permanent (tant qu'un code peut encore être saisi), qui mène au champ des Paramètres. */
+let focusRef = false;
 function referralBanner() {
     const st = Pro.state();
-    if (!Pro.online() || st.canRefer === false || Settings.get("ref.hide", "") === "1") return null;
-    let btn = null;
-    const input = refField((ok) => { if (btn) btn.disabled = !ok; });
-    const send = async () => {
-        if (input.value.length < 3) return;
-        try { await Pro.referral(input.value); toast(s("ref_ok")); card.remove(); } catch (e) { toast(s("pro_code_error", e.message)); }
-    };
-    input.addEventListener("submit-code", send);
-    const card = h("div", { class: "card stack-s ref-banner" },
-        h("div", { class: "row" }, h("div", { class: "grow title-m" }, s("ref_banner_title")),
-            h("button", { class: "icon-btn", "aria-label": s("cancel"), onClick: () => { Settings.set("ref.hide", "1"); card.remove(); } }, "✕")),
-        h("div", { class: "small muted" }, s("ref_banner_text")),
-        h("div", { class: "ref-row" }, input,
-            (btn = h("button", { class: "btn", disabled: true, onClick: send }, s("ref_friend_btn")))));
-    return card;
+    if (!Pro.online() || st.canRefer === false) return null;
+    return h("div", { class: "ref-banner" },
+        h("div", { class: "grow" }, h("strong", {}, s("ref_banner_title")), " ", h("span", { class: "muted" }, s("ref_banner_text"))),
+        h("button", { class: "btn soft small-btn", onClick: () => { focusRef = true; go("settings"); } }, s("ref_banner_btn")));
 }
 
 // ---------------------------------------------------------------- Réglages, FAQ, À propos

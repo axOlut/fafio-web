@@ -328,3 +328,8 @@ details.faq p { margin: 10px 0 0; color: var(--muted); }
 @media (max-width:420px){.ref-row{flex-direction:column}.ref-row .ref-input{max-width:none}.ref-row .btn{width:100%}}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .code-box{letter-spacing:.12em}
+
+/* Bandeau de parrainage de l'accueil : discret, permanent, une seule ligne */
+.ref-banner{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 14px;border:1px solid var(--line);background:var(--surface);border-radius:14px;font-size:13px;line-height:1.4}
+.ref-banner .grow{flex:1;min-width:0}
+.ref-banner .small-btn{flex:none;width:auto;white-space:nowrap;padding:8px 12px;font-size:13px;min-height:0}
