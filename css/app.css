@@ -333,3 +333,9 @@ details.faq p { margin: 10px 0 0; color: var(--muted); }
 .ref-banner{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 14px;border:1px solid var(--line);background:var(--surface);border-radius:14px;font-size:13px;line-height:1.4}
 .ref-banner .grow{flex:1;min-width:0}
 .ref-banner .small-btn{flex:none;width:auto;white-space:nowrap;padding:8px 12px;font-size:13px;min-height:0}
+
+/* Accord aux conditions à la première ouverture */
+.consent-links{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.consent-links a{font-weight:600}
+.consent-check{gap:10px;align-items:flex-start;font-size:14px;line-height:1.45;cursor:pointer;padding:4px 0}
+.consent-check input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--primary,#4F46E5)}

@@ -149,7 +149,35 @@ function welcome() {
             h("div", { class: "w-brand appear", style: { animationDelay: ".35s" } }, "FAFIO"),
             h("div", { class: "w-slogan appear", style: { animationDelay: ".6s" } }, s("welcome_slogan")),
             h("div", { class: "spacer" }),
-            h("button", { class: "btn big appear", style: { animationDelay: ".9s" }, onClick: () => { Settings.set("seen", "1"); go("home"); } }, s("welcome_start")))), false);
+            h("button", { class: "btn big appear", style: { animationDelay: ".9s" }, onClick: async () => {
+                if (!hasConsent() && !(await consentDialog())) return;
+                Settings.set("seen", "1"); go("home");
+            } }, s("welcome_start")))), false);
+}
+
+/** Version des conditions acceptées : la changer redemande l'accord à tous les appareils. */
+const CONSENT_VERSION = "2026-11-30";
+const hasConsent = () => Settings.get("consent", "") === CONSENT_VERSION;
+
+/** Première ouverture sur un appareil : accepter les conditions d'utilisation et la politique de confidentialité. */
+function consentDialog() {
+    return new Promise((resolve) => {
+        const back = h("div", { class: "dialog-back" });
+        const done = (ok) => { back.remove(); resolve(ok); };
+        const box = h("input", { type: "checkbox", id: "consent-box" });
+        const ok = h("button", { class: "btn", disabled: true, style: { width: "100%" }, onClick: () => { Settings.set("consent", CONSENT_VERSION); done(true); } }, s("consent_accept"));
+        box.addEventListener("change", () => { ok.disabled = !box.checked; });
+        const link = (href, label) => h("a", { href, target: "_blank", rel: "noopener" }, label);
+        back.appendChild(h("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "consent-title" },
+            h("h3", { id: "consent-title" }, s("consent_title")),
+            h("div", { class: "stack-s" },
+                h("p", { class: "muted", style: { margin: 0 } }, s("consent_text")),
+                h("div", { class: "consent-links" }, link(termsUrl(), "📄 " + s("terms")), link(privacyUrl(), "🔒 " + s("privacy"))),
+                h("label", { class: "row consent-check", for: "consent-box" }, box, h("span", {}, s("consent_check"))),
+                ok),
+            h("div", { class: "actions" }, h("button", { onClick: () => done(false) }, s("cancel")))));
+        document.body.appendChild(back);
+    });
 }
 
 function isStandalone() {
@@ -1078,7 +1106,8 @@ function about() {
 let leaveHook = null;
 async function route() {
     if (leaveHook) { const hk = leaveHook; leaveHook = null; try { await hk(); } catch (e) { /* rien */ } }
-    const [name, arg] = location.hash.replace(/^#\/?/, "").split("/");
+    let [name, arg] = location.hash.replace(/^#\/?/, "").split("/");
+    if (!hasConsent()) name = "welcome"; // tant que les conditions ne sont pas acceptées, on reste sur l'accueil
     switch (name) {
         case "home": return home();
         case "module": return moduleScreen(arg);
