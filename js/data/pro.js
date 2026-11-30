@@ -14,7 +14,7 @@ export const PACKS = [
     { id: "p50", price: 1000, credits: 50 },
     { id: "p130", price: 2500, credits: 130 },
 ];
-export const FILL_COST = { info: 1, idea: 2 };
+export const FILL_COST = { info: 1, idea: 3 };
 export const UNLOCK_DAYS = 7;
 
 export const online = () => !!API_URL;

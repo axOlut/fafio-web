@@ -619,7 +619,7 @@ async function formScreen(id) {
                 toast(todo ? s("fill_done_todo", n, todo) : s("fill_done", n), 6000);
             } catch (e) {
                 wait.remove(); go.disabled = false;
-                if (e.status === 402) { err.textContent = s("credits_need", e.data.need, e.data.credits); creditsDialog(e.data.need, e.data.credits); }
+                if (e.status === 402) { err.textContent = s("credits_need", e.data.need, e.data.credits, Math.max(1, e.data.need - e.data.credits)); creditsDialog(e.data.need, e.data.credits); }
                 else err.textContent = s("ai_error", e.message);
             }
         });
@@ -802,7 +802,7 @@ async function previewScreen(id) {
     /** Téléchargement : gratuit (PDF avec mention) ou payé en crédits. Renvoie true si l'export peut continuer. */
     async function gate() {
         if (!Pro.isPaid(format, clean)) {
-            if (Pro.online()) Pro.spend(id, 0).catch(() => {}); // premier document : bonus du parrain
+            if (Pro.online()) Pro.spend(id, 0).catch(() => {}); // premier document : ferme la saisie du code de parrainage
             return true;
         }
         if (!Pro.online()) { toast(s("pro_offline")); return false; }
@@ -877,11 +877,14 @@ async function previewScreen(id) {
 // ---------------------------------------------------------------- Crédits
 
 /** Achat de crédits : c'est le seul endroit où les montants en francs apparaissent. */
-function packButtons() {
+function packButtons(missing = 0) {
     if (!Pro.online()) return [h("div", { class: "small muted" }, s("pro_buy_soon"))];
-    return Pro.PACKS.map((p) => h("button", { class: "btn ghost", style: { width: "100%" }, onClick: async () => {
+    // Au moment d'un téléchargement : le plus petit pack qui couvre ce qui manque passe en premier, mis en avant
+    const best = missing > 0 ? (Pro.PACKS.find((p) => p.credits >= missing) || Pro.PACKS[Pro.PACKS.length - 1]) : null;
+    const list = best ? [best, ...Pro.PACKS.filter((p) => p !== best)] : Pro.PACKS;
+    return list.map((p) => h("button", { class: p === best ? "btn" : "btn ghost", style: { width: "100%" }, onClick: async () => {
         try { await Pro.buy(p.id); } catch (e) { toast(s("pro_code_error", e.message)); }
-    } }, s("pro_pack", String(p.credits), String(p.price))));
+    } }, s("pro_pack", String(p.credits), String(p.price)) + (p === best ? " · " + s("pack_best") : "")));
 }
 
 const shareUrl = () => location.origin + location.pathname;
@@ -919,10 +922,11 @@ function creditsDialog(need, have) {
         const back = h("div", { class: "dialog-back" });
         const close = () => { back.remove(); resolve(); };
         const code = codeField(s("pro_code_label"));
+        const missing = Math.max(1, (Number(need) || 0) - (Number(have) || 0));
         back.appendChild(h("div", { class: "dialog wide", role: "dialog" }, h("h3", {}, s("credits_title")),
             h("div", { class: "stack-s" },
-                h("div", { class: "muted" }, s("credits_need", need, have)),
-                h("div", { class: "small muted", style: { marginTop: "6px" } }, s("pro_buy_title")), ...packButtons(),
+                h("div", { class: "muted" }, s("credits_need", need, have, missing)),
+                h("div", { class: "small muted", style: { marginTop: "6px" } }, s("pro_buy_title")), ...packButtons(missing),
                 h("div", { class: "small muted", style: { marginTop: "6px" } }, s("pro_code_label")), code,
                 h("button", { class: "btn soft", style: { width: "100%" }, onClick: async () => {
                     if (!code.value.trim()) return;

@@ -16,10 +16,10 @@ const WELCOME = 5;          // crédits offerts à la création du portefeuille
 const AD_REWARD = 2;        // crédits par vidéo publicitaire regardée
 const ADS_PER_DAY = 2;      // vidéos récompensées par jour
 const REF_NEW = 3;          // bonus du filleul
-const REF_SPONSOR = 5;      // bonus du parrain, quand le filleul crée son premier document
-const REF_PER_MONTH = 30;   // parrainages récompensés par parrain et par mois
+const REF_SPONSOR = 5;      // bonus du parrain, quand le filleul fait son premier achat
+const REF_PER_MONTH = 10;   // parrainages récompensés par parrain et par mois
 const UNLOCK_DAYS = 7;      // un document payé se retélécharge gratuitement pendant 7 jours
-const FILL_COST = { info: 1, idea: 2 };
+const FILL_COST = { info: 1, idea: 3 };
 const AI_PER_DAY = 10; // demandes d'IA gratuites par appareil et par jour
 const MAX_TEXT = 6000;
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // sans 0/O, 1/I/L
@@ -114,10 +114,15 @@ async function wallet(env, body) {
     return json(view(await getWallet(env, key, body.migrate)));
 }
 
-/** Premier document du filleul : le parrain reçoit son bonus (plafonné par mois). */
+/** Premier document : après lui, un code de parrainage ne peut plus être saisi. */
 async function firstDocument(env, w) {
-    if (w.first) return;
-    w.first = true;
+    if (!w.first) w.first = true;
+}
+
+/** Premier achat du filleul : le parrain reçoit son bonus (plafonné par mois). */
+async function firstPurchase(env, w) {
+    if (w.bought) return;
+    w.bought = true;
     if (!w.by) return;
     const sponsor = await loadWallet(env, w.by);
     if (!sponsor) return;
@@ -238,6 +243,7 @@ async function redeem(env, body) {
     if (key) {
         const w = await getWallet(env, key);
         w.credits += c.credits;
+        await firstPurchase(env, w);
         await saveWallet(env, key, w);
         return json({ added: c.credits, ...view(w) });
     }
