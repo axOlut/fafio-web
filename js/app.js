@@ -225,6 +225,7 @@ function home() {
         h("div", { class: "brandbar" },
             h("img", { src: "img/logo_fafio.png", alt: "" }),
             h("div", { class: "grow" }, h("div", { class: "name" }, "FAFIO"), h("div", { class: "small muted" }, s("tagline"))),
+            creditChip(),
             h("button", { class: "icon-btn", "aria-label": s("settings"), onClick: () => go("settings") }, icon("settings"))),
         installTip(),
         referralBanner(),
@@ -971,9 +972,61 @@ function packButtons(missing = 0) {
     // Au moment d'un téléchargement : le plus petit pack qui couvre ce qui manque passe en premier, mis en avant
     const best = missing > 0 ? (Pro.PACKS.find((p) => p.credits >= missing) || Pro.PACKS[Pro.PACKS.length - 1]) : null;
     const list = best ? [best, ...Pro.PACKS.filter((p) => p !== best)] : Pro.PACKS;
-    return list.map((p) => h("button", { class: p === best ? "btn" : "btn ghost", style: { width: "100%" }, onClick: async () => {
+    return [...list.map((p) => h("button", { class: p === best ? "btn" : "btn ghost", style: { width: "100%" }, onClick: async () => {
         try { await Pro.buy(p.id); } catch (e) { toast(s("pro_code_error", e.message)); }
-    } }, s("pro_pack", String(p.credits), String(p.price)) + (p === best ? " · " + s("pack_best") : "")));
+    } }, s("pro_pack", String(p.credits), String(p.price)) + (p === best ? " · " + s("pack_best") : ""))), customBuy(missing)];
+}
+
+/** Nombre de crédits au choix : on tape le nombre, le prix s'affiche, on paie. */
+function customBuy(missing = 0) {
+    const input = h("input", { class: "input", type: "number", inputmode: "numeric", min: String(Pro.CUSTOM_MIN), max: String(Pro.CUSTOM_MAX), step: "1",
+        placeholder: s("custom_ph"), "aria-label": s("custom_title") });
+    if (missing > 0) input.value = String(Math.max(Pro.CUSTOM_MIN, missing));
+    const btn = h("button", { class: "btn soft", style: { flex: "none" } });
+    const note = h("div", { class: "small muted" });
+    const n = () => Math.floor(Number(input.value) || 0);
+    const draw = () => {
+        const k = n(), ok = k >= Pro.CUSTOM_MIN && k <= Pro.CUSTOM_MAX;
+        btn.disabled = !ok;
+        btn.textContent = ok ? s("custom_pay", String(k * Pro.CREDIT_PRICE)) : s("custom_pay_empty");
+        note.textContent = s("custom_note", String(Pro.CREDIT_PRICE), String(Pro.CUSTOM_MIN), String(Pro.CUSTOM_MAX));
+    };
+    input.addEventListener("input", draw);
+    btn.addEventListener("click", async () => { try { await Pro.buy("custom", n()); } catch (e) { toast(s("pro_code_error", e.message)); } });
+    draw();
+    return h("div", { class: "custom-buy" }, h("div", { class: "small", style: { fontWeight: "700" } }, s("custom_title")),
+        h("div", { class: "row", style: { gap: "8px" } }, input, btn), note);
+}
+
+/** Solde visible sur l'accueil, avec « + » pour recharger. */
+function creditChip() {
+    const num = h("b", {}, String(Pro.credits()));
+    const chip = h("button", { class: "credit-chip", "aria-label": s("credits_have", Pro.credits()) + " · " + s("recharge"), onClick: () => buyDialog() },
+        h("span", { class: "coin", "aria-hidden": "true" }, "✦"), num, h("span", { class: "plus", "aria-hidden": "true" }, "+"));
+    if (Pro.online()) Pro.refresh().then(() => { num.textContent = String(Pro.credits()); }).catch(() => {});
+    return chip;
+}
+
+/** Recharge depuis l'accueil : solde, packs, nombre au choix, code de recharge. */
+function buyDialog() {
+    const back = h("div", { class: "dialog-back" });
+    const close = () => { back.remove(); if (location.hash.replace("#/", "") === "" || location.hash === "#/home") home(); };
+    const code = codeField(s("pro_code_label"));
+    back.appendChild(h("div", { class: "dialog wide", role: "dialog" }, h("h3", {}, s("recharge")),
+        h("div", { class: "stack-s" },
+            h("div", { class: "title-m", style: { color: "var(--primary)" } }, s("credits_have", Pro.credits())),
+            h("div", { class: "small muted", style: { marginTop: "6px" } }, s("pro_buy_title")), ...packButtons(),
+            h("div", { class: "small muted", style: { marginTop: "6px" } }, s("pro_code_label")), code,
+            h("button", { class: "btn soft", style: { width: "100%" }, onClick: async () => {
+                if (!code.value.trim()) return;
+                try { const k = await Pro.redeem(code.value); toast(s("pro_code_ok", k)); close(); } catch (e) { toast(s("pro_code_error", e.message)); }
+            } }, s("pro_code_btn")),
+            Pro.TEST_MODE ? h("button", { class: "btn soft", style: { width: "100%" }, onClick: async () => {
+                try { await Pro.testCredits(); toast(s("pro_test_ok")); close(); } catch (e) { toast(s("pro_code_error", e.message)); }
+            } }, s("pro_test_add")) : null),
+        h("div", { class: "actions" }, h("button", { onClick: close }, s("cancel")))));
+    back.addEventListener("click", (e) => { if (e.target === back) close(); });
+    document.body.appendChild(back);
 }
 
 const shareUrl = () => location.origin + location.pathname;

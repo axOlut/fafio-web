@@ -12,6 +12,8 @@ const PACKS = {
     p50: { price: 1000, credits: 50 },
     p130: { price: 2500, credits: 130 },
 };
+// Nombre de crédits au choix : 25 F le crédit, sans bonus (les packs restent plus avantageux), de 100 F à 100 000 F.
+const CREDIT_PRICE = 25, CUSTOM_MIN = 4, CUSTOM_MAX = 4000;
 const WELCOME = 5;          // crédits offerts à la création du portefeuille
 const AD_REWARD = 2;        // crédits par vidéo publicitaire regardée
 const ADS_PER_DAY = 2;      // vidéos récompensées par jour
@@ -277,8 +279,18 @@ async function fapshi(env, path, init = {}) {
     return data;
 }
 
+/** Offre choisie : un pack, ou un nombre de crédits libre (« custom »). */
+function offerOf(body) {
+    if (body.pack === "custom") {
+        const n = Math.floor(Number(body.credits));
+        if (!Number.isFinite(n) || n < CUSTOM_MIN || n > CUSTOM_MAX) return null;
+        return { price: n * CREDIT_PRICE, credits: n };
+    }
+    return PACKS[body.pack] || null;
+}
+
 async function payInit(env, body) {
-    const pack = PACKS[body.pack];
+    const pack = offerOf(body);
     if (!pack) return fail("offre inconnue");
     if (!env.FAPSHI_USER || !env.FAPSHI_KEY) return fail("paiement pas encore activé", 503);
     const externalId = "fafio-" + Date.now().toString(36);
@@ -286,7 +298,7 @@ async function payInit(env, body) {
         method: "POST",
         body: JSON.stringify({ amount: pack.price, externalId, message: `FAFIO : ${pack.credits} crédits`, redirectUrl: String(body.redirect || "") }),
     });
-    await env.FAFIO.put("tx:" + data.transId, JSON.stringify({ pack: body.pack, credits: pack.credits, status: "PENDING", created: Date.now() }), { expirationTtl: 60 * 60 * 24 * 30 });
+    await env.FAFIO.put("tx:" + data.transId, JSON.stringify({ pack: body.pack, credits: pack.credits, price: pack.price, status: "PENDING", created: Date.now() }), { expirationTtl: 60 * 60 * 24 * 30 });
     return json({ link: data.link, tx: data.transId });
 }
 
@@ -298,7 +310,7 @@ async function settle(env, transId) {
     if (tx.code || tx.status === "FAILED" || tx.status === "EXPIRED") return tx;
     const st = await fapshi(env, "/payment-status/" + encodeURIComponent(transId));
     tx.status = st.status;
-    if (st.status === "SUCCESSFUL" && !tx.code && Number(st.amount) >= PACKS[tx.pack].price) tx.code = await createCode(env, tx.credits, "fapshi:" + transId);
+    if (st.status === "SUCCESSFUL" && !tx.code && Number(st.amount) >= (tx.price || (PACKS[tx.pack] || {}).price || Infinity)) tx.code = await createCode(env, tx.credits, "fapshi:" + transId);
     await env.FAFIO.put("tx:" + transId, JSON.stringify(tx), { expirationTtl: 60 * 60 * 24 * 30 });
     return tx;
 }
@@ -652,7 +664,7 @@ export default {
         const url = new URL(req.url);
         if (req.method === "OPTIONS") return json({});
         try {
-            if (url.pathname === "/api/health") return json({ ok: true, ai: !!(env.GEMINI_KEY || env.AI), pay: !!(env.FAPSHI_USER && env.FAPSHI_KEY), test: env.TEST_CREDITS === "1", packs: PACKS });
+            if (url.pathname === "/api/health") return json({ ok: true, ai: !!(env.GEMINI_KEY || env.AI), pay: !!(env.FAPSHI_USER && env.FAPSHI_KEY), test: env.TEST_CREDITS === "1", packs: PACKS, creditPrice: CREDIT_PRICE, customMin: CUSTOM_MIN, customMax: CUSTOM_MAX });
             if (url.pathname === "/api/pay/status" && req.method === "GET") return await payStatus(env, url);
             if (req.method !== "POST") return fail("introuvable", 404);
             const body = await req.json().catch(() => ({}));

@@ -14,6 +14,8 @@ export const PACKS = [
     { id: "p50", price: 1000, credits: 50 },
     { id: "p130", price: 2500, credits: 130 },
 ];
+/** Nombre de crédits au choix : 25 F le crédit (sans bonus), de 4 à 4000 crédits. Mêmes valeurs que le serveur. */
+export const CREDIT_PRICE = 25, CUSTOM_MIN = 4, CUSTOM_MAX = 4000;
 export const FILL_COST = { info: 1, idea: 3 };
 export const UNLOCK_DAYS = 7;
 
@@ -132,8 +134,8 @@ export async function fill(schema, text, files, lang, opts = {}) {
 }
 
 /** Achat d'un pack : ouvre la page de paiement Mobile Money, la vérification se fait au retour. */
-export async function buy(packId) {
-    const r = await call("/api/pay/init", { pack: packId, device: deviceId(), redirect: location.href.split("#")[0] + "#/settings" });
+export async function buy(packId, credits = 0) {
+    const r = await call("/api/pay/init", { pack: packId, credits, device: deviceId(), redirect: location.href.split("#")[0] + "#/settings" });
     Settings.set("pro.pendingTx", r.tx);
     location.href = r.link;
 }
