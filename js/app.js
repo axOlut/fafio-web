@@ -389,7 +389,7 @@ async function formScreen(id) {
     /** Rubriques d'une ligne où l'IA a du sens (pas les noms, numéros, dates, adresses…). */
     const AI_LINE = new Set(["title", "doc_title", "subject", "theme", "caption", "closing", "salutation", "thanks", "note", "task", "q", "next", "job", "role", "speciality", "degree", "x_label", "y_label"]);
     /** Listes de noms, données de tableaux et adresses : l'IA n'y a rien à inventer. */
-    const AI_SKIP = new Set(["absents", "attendees", "supervisors", "indicators", "data", "data_cols", "columns", "fields", "recipient", "sender_address", "director", "model", "attachments", "inst_top", "inst_bottom"]);
+    const AI_SKIP = new Set(["absents", "attendees", "supervisors", "indicators", "data", "data_cols", "columns", "fields", "recipient", "sender_address", "director", "model", "attachments", "inst_top", "inst_bottom", "visas"]);
     const aiOk = (f) => (f.type === "MULTILINE" || f.type === "LIST" ? !f.id.startsWith("cv_") && !AI_SKIP.has(f.id) : f.type === "TEXT" && AI_LINE.has(f.id));
     const aiEnv = (f, item, gid) => ({
         s, lang, pro: Pro, onCredits: creditsDialog,
