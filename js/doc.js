@@ -125,6 +125,8 @@ export class Doc {
         // Modèle « plusieurs établissements » : [{ top, bottom, logoRef, logo }], disposition 0 côte à côte, 1 centrée, 2 bandeau de logos
         // En-tête et pied de page académiques (titre, année ; auteur, diplôme, page)
         this.runAcademic = false; this.runFootMid = "";
+        // Style des tableaux : "" coloré (thème), "academic" trois filets sans traits verticaux, "grid" quadrillage noir sobre
+        this.tableStyle = "";
         this.insts = []; this.instLayout = 0; this.deptLines = ""; this.photoRef = ""; this.photo = null; this.boxText = "";
         this.gradeBoxes = false; this.gradeLabel = "NOTE FINALE"; this.observationLabel = "OBSERVATION"; this.yearLabel = "Année académique";
         this.pageBorder = false; this.breakBeforeH1 = false;

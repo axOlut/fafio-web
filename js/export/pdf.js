@@ -907,32 +907,44 @@ class PagePainter {
         let cols = b.header.length;
         for (const r of b.rows) cols = Math.max(cols, r.length);
         if (cols === 0) return;
+        const st = doc.tableStyle || "";
+        const academic = st === "academic", grid = st === "grid";
         const colW = contentW / cols, pad = 5, size = cols > 5 ? 8.5 : 9.5;
-        const cells = (values, bold, color) => Array.from({ length: cols }, (_, i) => this.layout(values[i] || "", this.tp(size, bold, false, color), colW - 2 * pad, "LEFT"));
+        const headInk = academic || grid ? this.ink : WHITE;
+        const headFill = academic ? null : grid ? 0xE5E7EB : this.accent;
+        const cells = (values, bold, color) => Array.from({ length: cols }, (_, i) => this.layout(values[i] || "", this.tp(size, bold, false, color), colW - 2 * pad, academic && i > 0 ? "CENTER" : "LEFT"));
         const rowHeight = (ls) => Math.max(20, Math.max(...ls.map((l) => l.height)) + 2 * pad);
-        const drawRow = (ls, h, bg, firstAccent = false) => {
+        const drawRow = (ls, h, bg, firstFill = null) => {
             for (let i = 0; i < cols; i++) {
                 const x = doc.rtl ? left + contentW - (i + 1) * colW : left + i * colW;
-                if (firstAccent && i === 0) this.rect(x, this.y, x + colW, this.y + h, this.accent);
+                if (firstFill != null && i === 0) this.rect(x, this.y, x + colW, this.y + h, firstFill);
                 else if (bg != null) this.rect(x, this.y, x + colW, this.y + h, bg);
-                this.strokeRect(x, this.y, x + colW, this.y + h, 0xD1D5DB, 0.6);
+                if (!academic) this.strokeRect(x, this.y, x + colW, this.y + h, grid ? 0x111827 : 0xD1D5DB, 0.6);
                 this.drawAt(ls[i], x + pad, this.y + pad);
             }
             this.y += h;
         };
-        const header = b.header.length ? cells(b.header, true, WHITE) : null;
+        const rule = (w) => this.line(left, this.y, left + contentW, this.y, this.ink, w);
+        const header = b.header.length ? cells(b.header, true, headInk) : null;
         const headerH = header ? rowHeight(header) : 0;
+        const drawHeader = () => {
+            if (academic) rule(1.4);
+            if (header) { drawRow(header, headerH, headFill); if (academic) rule(0.7); }
+        };
         this.y += 2;
         this.ensure(headerH + 22);
-        if (header) drawRow(header, headerH, this.accent);
+        drawHeader();
         b.rows.forEach((r, idx) => {
+            const firstColor = b.rowHeader && !academic && !grid ? WHITE : this.ink;
             const ls = b.rowHeader
-                ? Array.from({ length: cols }, (_, i) => this.layout(r[i] || "", this.tp(size, i === 0, false, i === 0 ? WHITE : this.ink), colW - 2 * pad, i === 0 ? "LEFT" : "CENTER"))
+                ? Array.from({ length: cols }, (_, i) => this.layout(r[i] || "", this.tp(size, i === 0, false, i === 0 ? firstColor : this.ink), colW - 2 * pad, i === 0 ? "LEFT" : "CENTER"))
                 : cells(r, false, this.ink);
             const h = rowHeight(ls);
-            if (this.y + h > this.bottom) { this.newPage(); if (header) drawRow(header, headerH, this.accent); }
-            drawRow(ls, h, !b.rowHeader && idx % 2 === 1 ? this.lightColor : null, b.rowHeader);
+            if (this.y + h > this.bottom) { if (academic) rule(1.4); this.newPage(); drawHeader(); }
+            const zebra = !b.rowHeader && !academic && !grid && idx % 2 === 1 ? this.lightColor : null;
+            drawRow(ls, h, zebra, b.rowHeader && !academic ? (grid ? 0xE5E7EB : this.accent) : null);
         });
+        if (academic) rule(1.4);
         this.y += 10;
     }
 

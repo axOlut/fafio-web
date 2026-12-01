@@ -1113,12 +1113,21 @@ export function writeDocx(doc) {
         let cols = blk.header.length;
         for (const r of blk.rows) cols = Math.max(cols, r.length);
         if (cols == 0) return;
+        let st = doc.tableStyle || "";
+        let academic = st == "academic", grid = st == "grid";
         let colW = Math.floor(textWidth / cols);
+        let line = (side, sz, color) => "<w:" + side + " w:val=\"single\" w:sz=\"" + sz + "\" w:space=\"0\" w:color=\"" + color + "\"/>";
+        let none = (side) => "<w:" + side + " w:val=\"nil\"/>";
+        let borders = academic
+            ? line("top", 12, "000000") + none("left") + line("bottom", 12, "000000") + none("right") + none("insideH") + none("insideV")
+            : grid
+                ? line("top", 4, "000000") + line("left", 4, "000000") + line("bottom", 4, "000000") + line("right", 4, "000000") + line("insideH", 4, "000000") + line("insideV", 4, "000000")
+                : border("top") + border("left") + border("bottom") + border("right") + border("insideH") + border("insideV");
+        let headFill = academic ? null : grid ? "E5E7EB" : accent;
+        let headColor = academic || grid ? null : "FFFFFF";
         b.append("<w:tbl><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"5000\" w:type=\"pct\"/>")
                 .append(doc.rtl ? "<w:bidiVisual/>" : "")
-                .append("<w:tblBorders>")
-                .append(border("top")).append(border("left")).append(border("bottom")).append(border("right"))
-                .append(border("insideH")).append(border("insideV"))
+                .append("<w:tblBorders>").append(borders)
                 .append("</w:tblBorders><w:tblCellMar><w:top w:w=\"60\" w:type=\"dxa\"/><w:left w:w=\"100\" w:type=\"dxa\"/>")
                 .append("<w:bottom w:w=\"60\" w:type=\"dxa\"/><w:right w:w=\"100\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>");
         for (let i = 0; i < cols; i++) b.append("<w:gridCol w:w=\"").append(colW).append("\"/>");
@@ -1127,9 +1136,11 @@ export function writeDocx(doc) {
             b.append("<w:tr><w:trPr><w:tblHeader/></w:trPr>");
             for (let i = 0; i < cols; i++) {
                 let t = i < blk.header.length ? blk.header.get(i) : "";
-                b.append("<w:tc><w:tcPr><w:tcW w:w=\"").append(colW).append("\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"")
-                        .append(accent).append("\"/></w:tcPr>");
-                p(b, "<w:pPr><w:spacing w:after=\"0\"/>" + bidi() + "</w:pPr>", run(t, true, false, 0, "FFFFFF", null));
+                b.append("<w:tc><w:tcPr><w:tcW w:w=\"").append(colW).append("\" w:type=\"dxa\"/>");
+                if (academic) b.append("<w:tcBorders>").append(line("bottom", 6, "000000")).append("</w:tcBorders>");
+                if (headFill) b.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"").append(headFill).append("\"/>");
+                b.append("</w:tcPr>");
+                p(b, "<w:pPr><w:spacing w:after=\"0\"/>" + (academic && i > 0 ? "<w:jc w:val=\"center\"/>" : "") + bidi() + "</w:pPr>", run(t, true, false, 0, headColor, null));
                 b.append("</w:tc>");
             }
             b.append("</w:tr>");
@@ -1141,11 +1152,12 @@ export function writeDocx(doc) {
                 let t = i < r.length ? r.get(i) : "";
                 let head = blk.rowHeader && i == 0;
                 b.append("<w:tc><w:tcPr><w:tcW w:w=\"").append(colW).append("\" w:type=\"dxa\"/>");
-                if (head) b.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"").append(accent).append("\"/>");
-                else if (ri % 2 == 1 && !blk.rowHeader) b.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"").append(light).append("\"/>");
+                if (head && !academic) b.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"").append(grid ? "E5E7EB" : accent).append("\"/>");
+                else if (ri % 2 == 1 && !blk.rowHeader && !academic && !grid) b.append("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"").append(light).append("\"/>");
                 b.append("</w:tcPr>");
-                p(b, "<w:pPr><w:spacing w:after=\"0\"/>" + (blk.rowHeader && !head ? "<w:jc w:val=\"center\"/>" : "") + bidi() + "</w:pPr>",
-                        run(t, head, false, 0, head ? "FFFFFF" : null, null));
+                let center = (blk.rowHeader && !head) || (academic && i > 0);
+                p(b, "<w:pPr><w:spacing w:after=\"0\"/>" + (center ? "<w:jc w:val=\"center\"/>" : "") + bidi() + "</w:pPr>",
+                        run(t, head, false, 0, head && !academic && !grid ? "FFFFFF" : null, null));
                 b.append("</w:tc>");
             }
             b.append("</w:tr>");

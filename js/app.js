@@ -4,7 +4,7 @@ import { icon } from "./ui/icons.js";
 import STR from "./i18n.js";
 import { TYPES, MODULES, typeById, forModule, allowsImage, CHART_TYPES, COVER_INSTS, seedInsts } from "./forms/catalog.js";
 import { richTools, aiButton } from "./ui/rich.js";
-import { themeRow, colorRow, sizeRow } from "./ui/style.js";
+import { themeRow, colorRow, sizeRow, tableRow } from "./ui/style.js";
 import * as Pro from "./data/pro.js";
 import { blank, isVisible, imgKey, capKey, Form } from "./forms/model.js";
 import { example } from "./forms/examples.js";
@@ -721,6 +721,12 @@ async function formScreen(id) {
             sizeRow(data, null, (v) => { data.scale = v; changed(); }));
     }
 
+    function tablePicker() {
+        return h("div", {}, h("div", { class: "title-m", style: { marginTop: "14px" } }, s("tables_title")),
+            h("div", { class: "small muted", style: { marginBottom: "8px" } }, s("tables_sub")),
+            tableRow(data, [s("tables_color"), s("tables_academic"), s("tables_grid")], (id) => { data.tables = id; changed(); rerender(); }));
+    }
+
     function fontPicker() {
         return h("div", {}, h("div", { class: "title-m", style: { marginTop: "14px" } }, s("font_title")),
             h("div", { class: "small muted", style: { marginBottom: "8px" } }, s("font_hint")),
@@ -765,7 +771,7 @@ async function formScreen(id) {
         nodes.push(h("button", { type: "button", class: "card fill-card", onClick: fillDialog },
             h("span", { class: "fill-ic", "aria-hidden": "true" }, "✨"),
             h("span", { class: "grow" }, h("span", { class: "title-m" }, s("fill_title")), h("span", { class: "small muted" }, s("fill_card_sub")))));
-        const style = h("div", { class: "card" }, themePicker(), sidebarCv(type, data) ? layoutPicker() : null, colorPicker(), sizePicker(), fontPicker());
+        const style = h("div", { class: "card" }, themePicker(), sidebarCv(type, data) ? layoutPicker() : null, colorPicker(), sizePicker(), type.id !== "cv" && type.module !== "SLIDES" ? tablePicker() : null, fontPicker());
         if (type.supportsCover) {
             const sw = h("input", { type: "checkbox" });
             sw.checked = !!data.cover;

@@ -71,3 +71,10 @@ export function sizeRow(data, onInput, onChange) {
     range.addEventListener("change", () => onChange(+range.value));
     return el("div", { class: "sz" }, el("span", { class: "a1" }, "A"), range, el("span", { class: "a2" }, "A"), val);
 }
+
+/** Style des tableaux : coloré (thème), académique (trois filets) ou quadrillé noir. */
+export function tableRow(data, labels, onPick) {
+    const cur = data.tables || "";
+    return el("div", { class: "chips" }, [["", labels[0]], ["academic", labels[1]], ["grid", labels[2]]].map(([id, label]) =>
+        el("button", { type: "button", class: "chip" + (cur === id ? " on" : ""), onClick: () => onPick(id) }, label)));
+}

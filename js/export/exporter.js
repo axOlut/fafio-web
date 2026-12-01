@@ -88,6 +88,7 @@ export async function buildDoc(type, data, lang, forWord = false) {
     doc.style = data.style || "MODERN";
     doc.theme = await theme(type, data, lang, forWord);
     doc.fontScale = Math.max(80, Math.min(130, data.scale || 100)) / 100;
+    doc.tableStyle = data.tables || "";
     const images = new Map();
     for (const ref of imageRefs(data)) { const b = await Images.bytes(ref); if (b) images.set(ref, b); }
     if (doc.cv) {
