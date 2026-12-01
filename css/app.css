@@ -353,3 +353,11 @@ details.faq p { margin: 10px 0 0; color: var(--muted); }
 .ai-idea .btn { height: 42px; }
 .ai-old { opacity: .55; }
 .ai-new { background: var(--primary-soft); color: var(--on-primary-soft); border-radius: 4px; padding: 0 2px; }
+
+/* Contrôle qualité avant export */
+.check { border: 1.5px solid var(--line); border-radius: 12px; padding: 8px 12px; margin-top: 10px; }
+.check.ok { color: var(--muted); }
+details.check { border-color: #F59E0B; background: color-mix(in srgb, #F59E0B 8%, transparent); }
+details.check summary { cursor: pointer; font-weight: 700; }
+details.check ul { margin: 8px 0 0; padding-inline-start: 18px; }
+details.check li { margin: 3px 0; }

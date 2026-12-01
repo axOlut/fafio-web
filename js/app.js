@@ -4,6 +4,7 @@ import { icon } from "./ui/icons.js";
 import STR from "./i18n.js";
 import { TYPES, MODULES, typeById, forModule, allowsImage, CHART_TYPES, CHART_TYPES_ALL, COVER_INSTS, seedInsts } from "./forms/catalog.js";
 import { richTools, aiButton } from "./ui/rich.js";
+import { checkDoc } from "./forms/check.js";
 import { themeRow, colorRow, sizeRow, tableRow } from "./ui/style.js";
 import * as Pro from "./data/pro.js";
 import { blank, isVisible, imgKey, capKey, Form } from "./forms/model.js";
@@ -833,6 +834,16 @@ async function formScreen(id) {
 
 // ---------------------------------------------------------------- Aperçu et export
 
+/** Contrôle qualité avant export : liste repliable des points à vérifier. */
+function checkBox(type, data, id) {
+    const list = checkDoc(type, data, lang);
+    if (!list.length) return h("div", { class: "check ok small" }, "✓ ", s("check_ok"));
+    return h("details", { class: "check" },
+        h("summary", { class: "small" }, "⚠ ", s("check_title", list.length)),
+        h("ul", { class: "small" }, ...list.map((x) => h("li", {}, x))),
+        h("button", { class: "btn soft", style: { marginTop: "6px" }, onClick: () => go("form/" + id) }, s("check_fix")));
+}
+
 async function previewScreen(id) {
     const draft = await Drafts.get(id);
     const type = draft && typeById(draft.typeId);
@@ -927,6 +938,7 @@ async function previewScreen(id) {
         h("div", { class: "scroll" }, pagesBox),
         h("div", { class: "export" }, h("div", { class: "inner" },
             tabs, styleBox,
+            checkBox(type, draft.data, id),
             h("div", { class: "title-m", style: { fontSize: "15px", marginTop: "10px" } }, s("download_as")), chips, cleanRow, balance,
             h("div", { class: "row" },
                 h("button", { class: "btn", onClick: save }, icon("download"), s("save_to_phone")),
