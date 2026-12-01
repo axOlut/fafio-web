@@ -132,12 +132,14 @@ export function parsePoints(text) {
 }
 
 /** Graphique inséré dans un champ : « chart␟type␟légende␟axe x␟axe y␟données ». */
-function chartImage(text, color) {
+/** Types de graphiques par numéro de choix (voir CHART_TYPES_ALL). */
+export const CHART_KIND = { 1: "BAR", 2: "PIE", 3: "REG", 4: "GROUP", 5: "STACK", 6: "RADAR", 7: "GANTT", 8: "FLOW", 9: "ORG" };
+
+function chartImage(text, color, lang) {
     const o = String(text || "").split(SEP);
     const points = parsePoints(o[5] || "");
-    if (!points.length) return null;
-    const type = { 1: "BAR", 2: "PIE", 3: "REG" }[o[1]] || "LINE";
-    return renderChart({ type, title: "", xLabel: o[3] || "", yLabel: o[4] || "", points, accent: color });
+    const type = CHART_KIND[o[1]] || "LINE";
+    return renderChart({ type, title: "", xLabel: o[3] || "", yLabel: o[4] || "", points, data: o[5] || "", lang, accent: color });
 }
 
 function applyFigures(doc, data, lang, images) {
@@ -146,7 +148,7 @@ function applyFigures(doc, data, lang, images) {
         const b = doc.blocks[i];
         if (b.type === "CHART") {
             doc.blocks.splice(i, 1);
-            const img = chartImage(b.text, doc.theme.primary);
+            const img = chartImage(b.text, doc.theme.primary, lang);
             const blk = img ? Block.image(img.png, img.width, img.height, "png") : null;
             if (blk) { doc.blocks.splice(i, 0, blk, caption(b.legend || "")); i += 2; }
             continue;
@@ -175,7 +177,7 @@ function applyFigures(doc, data, lang, images) {
     doc.photo = logo(doc.photoRef);
     const slidesMode = doc.blocks.length === 0 && doc.slides.length > 0;
     for (const item of new Form(data).items("figures")) {
-        const v = visual(item, doc.theme.primary, images);
+        const v = visual(item, doc.theme.primary, images, lang);
         if (!v) continue;
         const legend = String(item.caption || "").trim(), after = String(item.after || "").trim();
         if (slidesMode) insertSlide(doc, v, legend, after); else insertBlocks(doc, v, legend, after);
@@ -209,12 +211,11 @@ function applyFigures(doc, data, lang, images) {
     }
 }
 
-function visual(item, color, images) {
+function visual(item, color, images, lang) {
     if ((item.kind || "0") === "1") {
         const points = parsePoints(item.data);
-        if (!points.length) return null;
-        const type = { 1: "BAR", 2: "PIE", 3: "REG" }[item.chart_type] || "LINE";
-        const img = renderChart({ type, title: "", xLabel: item.x_label || "", yLabel: item.y_label || "", points, accent: color });
+        const type = CHART_KIND[item.chart_type] || "LINE";
+        const img = renderChart({ type, title: "", xLabel: item.x_label || "", yLabel: item.y_label || "", points, data: item.data || "", lang, accent: color });
         return img ? { bytes: img.png, w: img.width, h: img.height, type: "png" } : null;
     }
     const l = images.get(item.image || "");

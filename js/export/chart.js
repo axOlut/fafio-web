@@ -1,6 +1,7 @@
 // Graphiques (courbe, barres, secteurs) dessinés en PNG haute définition (copie de ChartPainter.kt).
 import { css } from "./canvasutil.js";
 import { regression, equation, fmtNum } from "../forms/science.js";
+import { DIAGRAM_TYPES, diagramHeight, drawDiagram, hasData } from "./diagrams.js";
 
 const W = 1600, H = 1000;
 const PALETTE = [0x4F46E5, 0x0EA5E9, 0xF97316, 0x10B981, 0xA855F7, 0xEF4444, 0xEAB308, 0x14B8A6, 0xEC4899, 0x64748B];
@@ -16,6 +17,17 @@ export function dataUrlToBytes(url) {
 
 /** Renvoie { png, width, height } ou null s'il n'y a aucune donnée. */
 export function renderChart(spec) {
+    if (DIAGRAM_TYPES.has(spec.type)) {
+        if (!hasData(spec)) return null;
+        const h = diagramHeight(spec);
+        const cv = document.createElement("canvas");
+        cv.width = W; cv.height = h;
+        const c = cv.getContext("2d");
+        c.fillStyle = "#fff"; c.fillRect(0, 0, W, h);
+        if ((spec.title || "").trim()) text(c, ellipsize((font(c, 46, true), c), spec.title, W - 120), W / 2, 72, { color: "#1F2937", size: 46, bold: true, align: "center" });
+        drawDiagram(c, spec, h);
+        return { png: dataUrlToBytes(cv.toDataURL("image/png")), width: W, height: h };
+    }
     if (!spec.points.length) return null;
     const cv = document.createElement("canvas");
     cv.width = W; cv.height = H;

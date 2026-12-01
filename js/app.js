@@ -2,7 +2,7 @@
 import "./util.js";
 import { icon } from "./ui/icons.js";
 import STR from "./i18n.js";
-import { TYPES, MODULES, typeById, forModule, allowsImage, CHART_TYPES, COVER_INSTS, seedInsts } from "./forms/catalog.js";
+import { TYPES, MODULES, typeById, forModule, allowsImage, CHART_TYPES, CHART_TYPES_ALL, COVER_INSTS, seedInsts } from "./forms/catalog.js";
 import { richTools, aiButton } from "./ui/rich.js";
 import { themeRow, colorRow, sizeRow, tableRow } from "./ui/style.js";
 import * as Pro from "./data/pro.js";
@@ -449,7 +449,7 @@ async function formScreen(id) {
                     wrap.classList.add("wide-field");
                     wrap.append(richTools(el, {
                         rich: allowsImage(type, f), values: data.values, setValue: (k, v) => { data.values[k] = v; changed(); },
-                        s, tr, chartTypes: CHART_TYPES, Images, toast, lang, pro: Pro, noAi: withAi, ...aiEnv(f, item, gid),
+                        s, tr, chartTypes: CHART_TYPES_ALL, Images, toast, lang, pro: Pro, noAi: withAi, ...aiEnv(f, item, gid),
                     }));
                 }
                 return wrap;

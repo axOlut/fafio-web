@@ -90,15 +90,27 @@ export function allowsImage(type, f) {
 
 export const CHART_TYPES = [t("Courbe", "Line", "منحنى"), t("Barres", "Bars", "أعمدة"), t("Secteurs", "Pie", "دائرة"),
     t("Points + droite de régression", "Points + regression line", "نقاط + خط الانحدار")];
+/** Tous les graphiques et schémas des figures (les 4 premiers sont aussi ceux du module Graphique). */
+export const CHART_TYPES_ALL = [...CHART_TYPES,
+    t("Barres groupées (plusieurs séries)", "Grouped bars (several series)", "أعمدة مجمّعة (عدة سلاسل)"),
+    t("Barres empilées", "Stacked bars", "أعمدة متراكمة"),
+    t("Radar (toile d'araignée)", "Radar (spider web)", "رادار"),
+    t("Chronogramme (Gantt)", "Timeline (Gantt)", "مخطط زمني (غانت)"),
+    t("Diagramme de production (étapes)", "Process flow diagram", "مخطط مراحل الإنتاج"),
+    t("Organigramme", "Organisation chart", "الهيكل التنظيمي")];
 
 export const FIGURES = G("figures", t("Images et graphiques", "Images and charts", "الصور والرسوم البيانية"), t("Figure", "Figure", "شكل"), [
     F("kind", t("Type", "Type", "النوع"), { type: "CHOICE", options: [t("Image", "Image", "صورة"), t("Graphique", "Chart", "رسم بياني")] }),
     F("image", t("Image", "Image", "الصورة"), { type: "IMAGE", visibleIf: ["kind", "0"] }),
-    F("chart_type", t("Type de graphique", "Chart type", "نوع الرسم البياني"), { type: "CHOICE", options: CHART_TYPES, visibleIf: ["kind", "1"] }),
-    F("x_label", t("Nom de l'axe horizontal (X)", "Horizontal axis name (X)", "اسم المحور الأفقي (س)"), { visibleIf: ["kind", "1"] }),
+    F("chart_type", t("Type de graphique", "Chart type", "نوع الرسم البياني"), { type: "CHOICE", options: CHART_TYPES_ALL, visibleIf: ["kind", "1"] }),
+    F("x_label", t("Nom de l'axe horizontal (X) — pour un chronogramme : les mois, séparés par des virgules", "Horizontal axis name (X) — for a timeline: the months, separated by commas", "اسم المحور الأفقي (س) — للمخطط الزمني: الأشهر مفصولة بفواصل"), { visibleIf: ["kind", "1"] }),
     F("y_label", t("Nom de l'axe vertical (Y)", "Vertical axis name (Y)", "اسم المحور العمودي (ص)"), { visibleIf: ["kind", "1"] }),
-    F("data", t("Données (X ; Y)", "Data (X ; Y)", "البيانات (س ; ص)"), { type: ML,
-        hint: t("Une ligne par point : abscisse ; ordonnée.", "One line per point: x ; y.", "سطر لكل نقطة: س ; ص."), visibleIf: ["kind", "1"] }),
+    F("data", t("Données", "Data", "البيانات"), { type: ML, visibleIf: ["kind", "1"],
+        hint: t("Courbe, barres, secteurs : « X ; Y » par ligne. Plusieurs séries et radar : 1re ligne « Critère ; Lot 1 ; Lot 2 », puis « Couleur ; 7 ; 8 ». "
+            + "Chronogramme : « Activité ; semaine de début ; semaine de fin ; responsable ». Production : « Étape ; entrée à gauche ; sortie à droite ». Organigramme : « Poste ; poste supérieur ».",
+        "Line, bars, pie: \"X ; Y\" per line. Several series and radar: 1st line \"Criterion ; Batch 1 ; Batch 2\", then \"Colour ; 7 ; 8\". "
+            + "Timeline: \"Activity ; start week ; end week ; in charge\". Process: \"Step ; input on the left ; output on the right\". Org chart: \"Position ; parent position\".",
+        "منحنى، أعمدة، دائرة: « س ; ص ». عدة سلاسل ورادار: السطر الأول « المعيار ; الدفعة 1 ; الدفعة 2 ». مخطط زمني: « النشاط ; أسبوع البداية ; أسبوع النهاية ; المسؤول ». مراحل: « المرحلة ; مدخل ; مخرج ». هيكل: « المنصب ; المنصب الأعلى ».") }),
     F("caption", t("Légende", "Caption", "التعليق")),
     F("after", t("Placer après la section", "Place after section", "ضعها بعد القسم"), { type: "SECTION" }),
 ], { startItems: 0 });

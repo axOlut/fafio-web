@@ -262,12 +262,23 @@ function chartDialog(area, env, editId) {
     const o = editId ? String(env.values[OBJ + editId] || "").split(SEP) : ["chart", "0", "", "", "", ""];
     let type = parseInt(o[1] || "0", 10) || 0;
     const chips = el("div", { class: "chips" });
-    const drawChips = () => chips.replaceChildren(...env.chartTypes.map((t, i) => el("button", { type: "button", class: "chip" + (i === type ? " on" : ""), onClick: () => { type = i; drawChips(); } }, tr(t))));
+    // Exemple de données propre à chaque type (graphiques à plusieurs séries et schémas compris)
+    const SAMPLE = ["0 ; 1,2\n1 ; 2,5\n2 ; 3,9", "Lot A ; 12\nLot B ; 18\nLot C ; 9", "Oui ; 62\nNon ; 38", "0 ; 1,2\n1 ; 2,5\n2 ; 3,9",
+        "Critère ; Lot 1 ; Lot 2\nCouleur ; 7 ; 8\nOdeur ; 6 ; 7", "Mois ; Ventes ; Dons\nJanvier ; 12 ; 4\nFévrier ; 15 ; 6",
+        "Critère ; Lot 1 ; Lot 2\nCouleur ; 7 ; 8\nOdeur ; 6 ; 7\nGoût ; 8 ; 6\nTexture ; 5 ; 7",
+        "Revue documentaire ; 1 ; 3 ; Stagiaire\nCollecte des données ; 3 ; 8 ; Stagiaire\nRédaction ; 8 ; 12 ; Encadreur",
+        "Poissons frais\nLavage ; eau propre ; eau usée\nCuisson ; ; vapeur\nPressage ; ; tourteaux\nHuile brute",
+        "Directeur\nSecrétariat ; Directeur\nService technique ; Directeur\nLaboratoire ; Service technique"];
+    let data;
+    const drawChips = () => {
+        chips.replaceChildren(...env.chartTypes.map((t, i) => el("button", { type: "button", class: "chip" + (i === type ? " on" : ""), onClick: () => { type = i; drawChips(); } }, tr(t))));
+        if (data) data.placeholder = SAMPLE[type] || SAMPLE[0];
+    };
     drawChips();
     const legend = el("input", { class: "input", placeholder: s("legend_optional"), dir: "auto" }); legend.value = o[2] || "";
     const x = el("input", { class: "input", placeholder: s("axis_x"), dir: "auto" }); x.value = o[3] || "";
     const y = el("input", { class: "input", placeholder: s("axis_y"), dir: "auto" }); y.value = o[4] || "";
-    const data = el("textarea", { class: "input", rows: "5", dir: "auto", placeholder: "0 ; 1,2\n1 ; 2,5\n2 ; 3,9" }); data.value = o[5] || "";
+    data = el("textarea", { class: "input", rows: "5", dir: "auto", placeholder: SAMPLE[type] || SAMPLE[0] }); data.value = o[5] || "";
     const body = el("div", { class: "stack-s" },
         el("label", { class: "small" }, s("chart_type_label")), chips,
         legend, x, y, el("label", { class: "small" }, s("chart_data_label")), data);
