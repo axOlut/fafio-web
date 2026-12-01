@@ -734,17 +734,85 @@ export function writeDocx(doc) {
         coverEnd(b);
     }
 
-    /** Modèle « Exposé » : en-tête bilingue, deux logos, titre souligné, thème, participants, supervision, ruban. */
+    /** Lignes d'un établissement : ***** = séparateur, _texte_ = italique. */
+    function instParas(text, halfPts, bold) {
+        let c = new SB();
+        for (const line of String(text || "").split(/\r?\n/)) {
+            let l = line.trim();
+            if (l.isEmpty()) continue;
+            let stars = l.replaceAll("*", "").trim().isEmpty();
+            let it = /^_.+_$/.test(l);
+            c.append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/><w:jc w:val=\"center\"/></w:pPr>")
+                    .append(run(it ? l.substring(1, l.length - 1) : l, bold && !stars, it, stars ? 14 : halfPts, null, "Calibri")).append("</w:p>");
+        }
+        return c.toString();
+    }
+
+    /** En-tête « plusieurs établissements » : côte à côte, centrée ou bandeau de logos, puis le département. */
+    function instHeader(b) {
+        let insts = doc.rtl ? doc.insts.slice().reverse() : doc.insts;
+        let n = insts.length;
+        if (doc.instLayout == 1) {
+            b.append(noBorderTable([textWidth]));
+            insts.forEach((it, i) => {
+                let big = n <= 2;
+                let c = instParas(it.top, big ? 20 : 16, false) + logoParagraph(it.logo, big ? 1300000 : 800000, big ? 1000000 : 560000) + instParas(it.bottom, big ? 20 : 16, false);
+                b.append("<w:tr>").append(cell(textWidth, c + (i < n - 1 ? "<w:p><w:pPr><w:spacing w:after=\"0\"/></w:pPr></w:p>" : ""), "top")).append("</w:tr>");
+            });
+            b.append("</w:tbl>");
+        } else {
+            let colW = Math.floor(textWidth / n);
+            let size = n <= 2 ? 18 : n == 3 ? 16 : 14;
+            let maxCx = Math.min(1100000, colW * 635 - 120000);
+            b.append(noBorderTable(insts.map(() => colW)));
+            if (doc.instLayout == 2 && insts.some((it) => it.logo != null)) {
+                b.append("<w:tr>");
+                for (const it of insts) b.append(cell(colW, logoParagraph(it.logo, maxCx, 1000000), "center"));
+                b.append("</w:tr>");
+            }
+            b.append("<w:tr>");
+            for (const it of insts) {
+                let c = instParas(it.top, size, false) + (doc.instLayout == 2 ? "" : logoParagraph(it.logo, maxCx, 1000000)) + instParas(it.bottom, size, false);
+                b.append(cell(colW, c, "top"));
+            }
+            b.append("</w:tr></w:tbl>");
+        }
+        if (String(doc.deptLines || "").trim()) {
+            b.append("<w:p><w:pPr><w:spacing w:before=\"200\" w:after=\"0\"/></w:pPr></w:p>");
+            b.append(hasBg() ? whiteCard(instParas(doc.deptLines, 21, true), 1.0) : instParas(doc.deptLines, 21, true));
+        }
+    }
+
+    /** Image d'illustration et texte encadré (ombre portée) de la page de garde. */
+    function coverExtras(b) {
+        if (doc.photo != null) b.append(logoParagraph(doc.photo, Math.floor(textWidth * 635 * 0.82), 1150000));
+        if (String(doc.boxText || "").trim()) {
+            let w = ~~(textWidth * 0.78);
+            let bd = "w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"9CA3AF\" w:shadow=\"1\"";
+            b.append("<w:p><w:pPr><w:spacing w:before=\"200\" w:after=\"0\"/></w:pPr></w:p>");
+            b.append("<w:tbl><w:tblPr><w:tblW w:w=\"" + w + "\" w:type=\"dxa\"/><w:jc w:val=\"center\"/><w:tblBorders><w:top " + bd + "/><w:left " + bd
+                    + "/><w:bottom " + bd + "/><w:right " + bd + "/></w:tblBorders><w:tblCellMar><w:top w:w=\"100\" w:type=\"dxa\"/><w:left w:w=\"200\" w:type=\"dxa\"/>"
+                    + "<w:bottom w:w=\"100\" w:type=\"dxa\"/><w:right w:w=\"200\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w=\"" + w + "\"/></w:tblGrid>"
+                    + "<w:tr><w:tc><w:tcPr><w:tcW w:w=\"" + w + "\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"FFFFFF\"/></w:tcPr>"
+                    + "<w:p><w:pPr><w:spacing w:after=\"0\"/><w:jc w:val=\"center\"/></w:pPr>" + run(doc.boxText, true, false, 23, null, TNR) + "</w:p></w:tc></w:tr></w:tbl>");
+        }
+    }
+
+    /** Modèle « Exposé » : en-tête bilingue, deux logos (ou plusieurs établissements), titre souligné, thème, participants, supervision, ruban. */
     function coverExpose(b) {
         b.append(backgroundParagraph());
-        let half = Math.floor(textWidth / 2);
-        b.append(noBorderTable([half, half]));
-        b.append("<w:tr>").append(cell(half, headerColumn(doc.headerLeft, 18), "top")).append(cell(half, headerColumn(doc.headerRight, 18), "top")).append("</w:tr>");
-        if (doc.logoLeft != null || doc.logoRight != null) {
-            b.append("<w:tr>").append(cell(half, logoParagraph(doc.logoLeft, 1100000, 1000000), "center"))
-                    .append(cell(half, logoParagraph(doc.logoRight, 1100000, 1000000), "center")).append("</w:tr>");
+        let multi = doc.insts != null && doc.insts.length > 0;
+        if (multi) instHeader(b);
+        else {
+            let half = Math.floor(textWidth / 2);
+            b.append(noBorderTable([half, half]));
+            b.append("<w:tr>").append(cell(half, headerColumn(doc.headerLeft, 18), "top")).append(cell(half, headerColumn(doc.headerRight, 18), "top")).append("</w:tr>");
+            if (doc.logoLeft != null || doc.logoRight != null) {
+                b.append("<w:tr>").append(cell(half, logoParagraph(doc.logoLeft, 1100000, 1000000), "center"))
+                        .append(cell(half, logoParagraph(doc.logoRight, 1100000, 1000000), "center")).append("</w:tr>");
+            }
+            b.append("</w:tbl>");
         }
-        b.append("</w:tbl>");
         let tf = hasBg() ? headFont : TNR;
         let ti = new SB();
         ti.append("<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"").append(hasBg() ? 120 : 240).append("\"/><w:jc w:val=\"center\"/></w:pPr>")
@@ -754,8 +822,9 @@ export function writeDocx(doc) {
                     .append(runU(doc.themeLabel, false, 26, tf))
                     .append(run(" : " + doc.subtitle.toUpperCase(), true, false, 26, null, tf)).append("</w:p>");
         }
-        b.append("<w:p><w:pPr><w:spacing w:before=\"").append(hasBg() ? 900 : 1300).append("\" w:after=\"0\"/></w:pPr></w:p>");
+        b.append("<w:p><w:pPr><w:spacing w:before=\"").append(multi ? 300 : hasBg() ? 900 : 1300).append("\" w:after=\"0\"/></w:pPr></w:p>");
         b.append(hasBg() ? cartouche(ti.toString(), 0.86) : ti.toString());
+        coverExtras(b);
         let people = docLines(doc.author);
         let pc = new SB();
         if (!doc.members.isEmpty() && !doc.memberHeader.isEmpty()) {
@@ -784,10 +853,10 @@ export function writeDocx(doc) {
             }
         }
         if (pc.length > 0) {
-            b.append("<w:p><w:pPr><w:spacing w:before=\"500\" w:after=\"0\"/></w:pPr></w:p>");
+            b.append("<w:p><w:pPr><w:spacing w:before=\"").append(multi ? 200 : 500).append("\" w:after=\"0\"/></w:pPr></w:p>");
             b.append(hasBg() ? whiteCard(pc.toString(), 1.0) : pc.toString());
         }
-        b.append("<w:p><w:pPr><w:spacing w:before=\"900\" w:after=\"0\"/></w:pPr></w:p>");
+        b.append("<w:p><w:pPr><w:spacing w:before=\"").append(multi ? 240 : 900).append("\" w:after=\"0\"/></w:pPr></w:p>");
         yearRibbon(b, doc.date);
         coverEnd(b);
     }

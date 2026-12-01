@@ -2,7 +2,7 @@
 import "./util.js";
 import { icon } from "./ui/icons.js";
 import STR from "./i18n.js";
-import { TYPES, MODULES, typeById, forModule, allowsImage, CHART_TYPES } from "./forms/catalog.js";
+import { TYPES, MODULES, typeById, forModule, allowsImage, CHART_TYPES, COVER_INSTS, seedInsts } from "./forms/catalog.js";
 import { richTools, aiButton } from "./ui/rich.js";
 import { themeRow, colorRow, sizeRow } from "./ui/style.js";
 import * as Pro from "./data/pro.js";
@@ -389,7 +389,7 @@ async function formScreen(id) {
     /** Rubriques d'une ligne où l'IA a du sens (pas les noms, numéros, dates, adresses…). */
     const AI_LINE = new Set(["title", "doc_title", "subject", "theme", "caption", "closing", "salutation", "thanks", "note", "task", "q", "next", "job", "role", "speciality", "degree", "x_label", "y_label"]);
     /** Listes de noms, données de tableaux et adresses : l'IA n'y a rien à inventer. */
-    const AI_SKIP = new Set(["absents", "attendees", "supervisors", "indicators", "data", "data_cols", "columns", "fields", "recipient", "sender_address", "director", "model", "attachments"]);
+    const AI_SKIP = new Set(["absents", "attendees", "supervisors", "indicators", "data", "data_cols", "columns", "fields", "recipient", "sender_address", "director", "model", "attachments", "inst_top", "inst_bottom"]);
     const aiOk = (f) => (f.type === "MULTILINE" || f.type === "LIST" ? !f.id.startsWith("cv_") && !AI_SKIP.has(f.id) : f.type === "TEXT" && AI_LINE.has(f.id));
     const aiEnv = (f, item, gid) => ({
         s, lang, pro: Pro, onCredits: creditsDialog,
@@ -445,7 +445,7 @@ async function formScreen(id) {
                 wrap.append(withAi ? h("div", { class: "label-row" }, h("label", {}, label), aiButton(el, aiEnv(f, item, gid))) : h("label", {}, label), el);
                 const he = helpEl();
                 if (he) wrap.append(he);
-                if (multi && gid !== "figures" && !f.id.startsWith("cv_")) {
+                if (multi && gid !== "figures" && !f.id.startsWith("cv_") && !f.id.startsWith("inst_")) {
                     wrap.classList.add("wide-field");
                     wrap.append(richTools(el, {
                         rich: allowsImage(type, f), values: data.values, setValue: (k, v) => { data.values[k] = v; changed(); },
@@ -775,7 +775,14 @@ async function formScreen(id) {
                 h("label", { class: "switch" }, sw, h("span"))));
             if (data.cover && type.coverFields.length) {
                 const cf = h("div", { class: "fields", style: { marginTop: "12px" } });
-                for (const f of type.coverFields.filter((x) => isVisible(x, data.values))) cf.appendChild(fieldInput(f, data.values[f.id] || "", (v) => setValue(f.id, v), example(type.id, null, f.id), rerender));
+                for (const f of type.coverFields.filter((x) => isVisible(x, data.values))) {
+                    cf.appendChild(fieldInput(f, data.values[f.id] || "", (v) => setValue(f.id, v), example(type.id, null, f.id), rerender));
+                    if (f.id === "cv_inst_layout") {
+                        // Établissements : autant qu'on veut ; deux exemples à compléter la première fois
+                        if (!data.groups.cv_insts) { data.groups.cv_insts = seedInsts(lang); changed(); }
+                        cf.appendChild(groupInput(COVER_INSTS));
+                    }
+                }
                 style.appendChild(cf);
             }
         }

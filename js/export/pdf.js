@@ -328,6 +328,90 @@ class PagePainter {
         return h;
     }
 
+    logoH(img, maxW, maxH) {
+        if (!img) return 0;
+        const im = imageOf(img.data);
+        const iw = im ? im.naturalWidth : img.w, ih = im ? im.naturalHeight : img.h;
+        if (!iw || !ih) return 0;
+        return Math.min(maxH, maxW * ih / iw);
+    }
+
+    /** Lignes d'un établissement : ***** = séparateur, _texte_ = italique. Renvoie la hauteur. */
+    instText(text, x, w, y0, size, draw = true, bold = false) {
+        let yy = y0;
+        for (const raw of String(text || "").split("\n")) {
+            const l0 = raw.trim();
+            if (!l0) continue;
+            const stars = l0.replace(/\*/g, "").trim() === "";
+            const it = /^_.+_$/.test(l0);
+            const l = this.layout(it ? l0.slice(1, -1) : l0, paint((stars ? 6 : size) * this.fs, { family: SANS, bold: bold && !stars, italic: it, color: css(this.ink) }), w, "CENTER");
+            if (draw) this.drawAt(l, x, yy);
+            yy += l.height;
+        }
+        return yy - y0;
+    }
+
+    /** En-tête « plusieurs établissements » (côte à côte, centrée ou bandeau de logos) + département. Renvoie la hauteur. */
+    instHeader(y0, draw = true) {
+        const { doc, left, contentW } = this;
+        const insts = doc.insts, n = insts.length;
+        const logo = (img, cx, yy, mw, mh) => (draw ? this.drawLogo(img, cx, yy, mw, mh) : this.logoH(img, mw, mh));
+        let h = 0;
+        if (doc.instLayout === 1) {
+            let yy = y0;
+            insts.forEach((it, i) => {
+                const big = n <= 2;
+                yy += this.instText(it.top, left, contentW, yy, big ? 8.5 : 7.5, draw);
+                if (it.logo) yy += logo(it.logo, left + contentW / 2, yy + 4, big ? 80 : 60, big ? 64 : 46) + 8;
+                yy += this.instText(it.bottom, left, contentW, yy, big ? 8.5 : 7.5, draw);
+                if (i < n - 1) yy += big ? 12 : 8;
+            });
+            h = yy - y0;
+        } else {
+            const gap = 10, colW = (contentW - gap * (n - 1)) / n;
+            const size = n <= 2 ? 7.5 : n === 3 ? 6.8 : 6;
+            const xOf = (i) => (doc.rtl ? left + contentW - (i + 1) * colW - i * gap : left + i * (colW + gap));
+            let lh = 0;
+            if (doc.instLayout === 2) {
+                const logos = insts.filter((it) => it.logo);
+                const slot = contentW / Math.max(1, logos.length);
+                logos.forEach((it, i) => { lh = Math.max(lh, logo(it.logo, left + slot * (i + 0.5), y0, Math.min(90, slot - 12), 64)); });
+                if (lh) lh += 12;
+            }
+            insts.forEach((it, i) => {
+                const x = xOf(i);
+                let yy = y0 + lh;
+                yy += this.instText(it.top, x, colW, yy, size, draw);
+                if (doc.instLayout !== 2 && it.logo) yy += logo(it.logo, x + colW / 2, yy + 4, Math.min(70, colW - 8), 62) + 10;
+                yy += this.instText(it.bottom, x, colW, yy, size, draw);
+                h = Math.max(h, yy - y0);
+            });
+        }
+        if (String(doc.deptLines || "").trim()) h += 14 + this.instText(doc.deptLines, left, contentW, y0 + h + 14, 10, draw, true);
+        return h;
+    }
+
+    /** Image d'illustration et texte encadré de la page de garde. Renvoie la nouvelle position. */
+    coverExtras(yy) {
+        const { doc, left, contentW, ph } = this;
+        // Place restante avant le ruban de l'année : participants, supervision et encadré passent avant l'image
+        const people = doc.members.length && doc.memberHeader.length ? this.membersTable(0, contentW, true) + 34 : docLines(doc.author).length * 16 + 34;
+        const rest = people + (docLines(doc.supervision).length ? docLines(doc.supervision).length * 16 + 24 : 0) + (String(doc.boxText || "").trim() ? 52 : 0);
+        const room = Math.min(150, ph - 130 - yy - rest - 26);
+        if (doc.photo && room >= 40) yy += this.drawLogo(doc.photo, left + contentW / 2, yy + 8, contentW * 0.82, room) + 18;
+        if (String(doc.boxText || "").trim()) {
+            const w = contentW * 0.78, x = left + (contentW - w) / 2;
+            const l = this.layout(doc.boxText, this.plain(11.5, true), w - 28, "CENTER");
+            const h = l.height + 18;
+            this.rrect(x + 2, yy + 3, x + w + 2, yy + h + 3, 8, 0x000000, 40);
+            this.rrect(x, yy, x + w, yy + h, 8, WHITE);
+            this.rrectStroke(x, yy, x + w, yy + h, 8, 0xB0B7C3, 0.8);
+            this.drawAt(l, x + 14, yy + 9);
+            yy += h + 10;
+        }
+        return yy;
+    }
+
     centered(text, p, yy, width = this.contentW) {
         const l = this.layout(text, p, width, "CENTER");
         this.drawAt(l, this.left + (this.contentW - width) / 2, yy);
@@ -340,16 +424,22 @@ class PagePainter {
         const { doc, ph, left, contentW, accent, hasBg } = this;
         const half = contentW / 2;
         let yy = 40;
-        if (hasBg) {
-            const hh = Math.max(this.measureColumn(doc.headerLeft, half - 6, 7.5), this.measureColumn(doc.headerRight, half - 6, 7.5))
-                + (doc.logoLeft || doc.logoRight ? 72 : 0) + 16;
-            this.card(left - 8, yy - 8, contentW + 16, hh);
+        if (doc.insts && doc.insts.length) {
+            if (hasBg) this.card(left - 8, yy - 8, contentW + 16, this.instHeader(yy, false) + 16);
+            yy += this.instHeader(yy);
+            yy = Math.max(yy + 30, ph * (doc.photo ? 0.27 : 0.33));
+        } else {
+            if (hasBg) {
+                const hh = Math.max(this.measureColumn(doc.headerLeft, half - 6, 7.5), this.measureColumn(doc.headerRight, half - 6, 7.5))
+                    + (doc.logoLeft || doc.logoRight ? 72 : 0) + 16;
+                this.card(left - 8, yy - 8, contentW + 16, hh);
+            }
+            const hl = this.headerColumn(doc.headerLeft, left, half - 6, yy, 7.5);
+            const hr = this.headerColumn(doc.headerRight, left + half + 6, half - 6, yy, 7.5);
+            yy += Math.max(hl, hr) + 8;
+            const lh = Math.max(this.drawLogo(doc.logoLeft, left + half / 2, yy, 70, 62), this.drawLogo(doc.logoRight, left + half * 1.5, yy, 70, 62));
+            yy = Math.max(yy + lh + 40, ph * 0.33);
         }
-        const hl = this.headerColumn(doc.headerLeft, left, half - 6, yy, 7.5);
-        const hr = this.headerColumn(doc.headerRight, left + half + 6, half - 6, yy, 7.5);
-        yy += Math.max(hl, hr) + 8;
-        const lh = Math.max(this.drawLogo(doc.logoLeft, left + half / 2, yy, 70, 62), this.drawLogo(doc.logoRight, left + half * 1.5, yy, 70, 62));
-        yy = Math.max(yy + lh + 40, ph * 0.33);
         const themeText = doc.subtitle.trim() ? [{ text: doc.themeLabel, underline: true }, { text: " : " }, { text: doc.subtitle.toUpperCase(), bold: true }] : null;
         if (hasBg) {
             const tw = contentW * 0.86;
@@ -365,6 +455,7 @@ class PagePainter {
             yy += this.centered(doc.title.toUpperCase(), this.plain(15, true, this.ink, null, true), yy) + 12;
             if (themeText) yy += this.centered(themeText, this.plain(12, false), yy) + 10;
         }
+        yy = this.coverExtras(yy);
         const useTable = doc.members.length > 0 && doc.memberHeader.length > 0;
         const people = useTable ? [] : docLines(doc.author), sups = docLines(doc.supervision);
         if (hasBg && (useTable || people.length || sups.length)) {

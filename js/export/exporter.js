@@ -170,6 +170,8 @@ function applyFigures(doc, data, lang, images) {
     const logo = (ref) => { const l = ref ? images.get(ref) : null; return l ? new Img(l.data, l.w, l.h, "jpeg") : null; };
     doc.logoLeft = logo(doc.logoLeftRef);
     doc.logoRight = logo(doc.logoRightRef);
+    for (const it of doc.insts || []) it.logo = logo(it.logoRef);
+    doc.photo = logo(doc.photoRef);
     const slidesMode = doc.blocks.length === 0 && doc.slides.length > 0;
     for (const item of new Form(data).items("figures")) {
         const v = visual(item, doc.theme.primary, images);

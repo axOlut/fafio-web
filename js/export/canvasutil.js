@@ -202,6 +202,8 @@ export async function preloadImages(doc) {
     for (const s of doc.slides) add(s.png, s.imgType);
     if (doc.logoLeft) add(doc.logoLeft.data, doc.logoLeft.type);
     if (doc.logoRight) add(doc.logoRight.data, doc.logoRight.type);
+    for (const it of doc.insts || []) if (it.logo) add(it.logo.data, it.logo.type);
+    if (doc.photo) add(doc.photo.data, doc.photo.type);
     if (doc.cv && doc.cv.photo) add(doc.cv.photo.data, "jpeg");
     if (doc.theme.coverBg) add(doc.theme.coverBg.data, "jpeg");
     if (doc.theme.slideBg) add(doc.theme.slideBg.data, "jpeg");

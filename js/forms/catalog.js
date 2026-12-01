@@ -30,12 +30,16 @@ const HEADER_EN = "REPUBLIC OF CAMEROON\nPeace-Work-Fatherland\n*********\nMINIS
 
 export const COVER = [
     F("cv_model", t("Modèle de couverture", "Cover template", "نموذج الغلاف"), { type: "CHOICE",
-        options: [t("Simple", "Simple", "بسيط"), t("Officiel – exposé", "Official – talk", "رسمي – عرض"), t("Officiel – TP", "Official – lab", "رسمي – أعمال تطبيقية")] }),
+        options: [t("Simple", "Simple", "بسيط"), t("Officiel – exposé", "Official – talk", "رسمي – عرض"), t("Officiel – TP", "Official – lab", "رسمي – أعمال تطبيقية"),
+            t("Officiel – plusieurs établissements", "Official – several institutions", "رسمي – عدة مؤسسات")] }),
+    F("cv_inst_layout", t("Disposition des établissements", "Institutions layout", "ترتيب المؤسسات"), { type: "CHOICE", visibleIf: ["cv_model", "3"],
+        options: [t("Côte à côte", "Side by side", "جنبًا إلى جنب"), t("Centrée, l'un sous l'autre", "Centred, one below the other", "في الوسط، واحدة تحت الأخرى"),
+            t("Bandeau de logos en haut", "Row of logos at the top", "شريط الشعارات في الأعلى")] }),
     F("cv_header_fr", t("En-tête, colonne de gauche (français)", "Header, left column (French)", "الترويسة، العمود الأيسر (بالفرنسية)"), { type: ML,
         hint: t("Une ligne par niveau. Garde les lignes ***** pour les séparateurs.", "One line per level. Keep the ***** lines as separators.", "سطر لكل مستوى. احتفظ بأسطر ***** كفواصل."),
-        def: HEADER_FR, visibleIf: ["cv_model", "!0"] }),
-    F("cv_header_en", t("En-tête, colonne de droite (anglais)", "Header, right column (English)", "الترويسة، العمود الأيمن (بالإنجليزية)"), { type: ML, def: HEADER_EN, visibleIf: ["cv_model", "!0"] }),
-    F("cv_logo_left", t("Logo de l'université", "University logo", "شعار الجامعة"), { type: "IMAGE", visibleIf: ["cv_model", "!0"] }),
+        def: HEADER_FR, visibleIf: ["cv_model", "1|2"] }),
+    F("cv_header_en", t("En-tête, colonne de droite (anglais)", "Header, right column (English)", "الترويسة، العمود الأيمن (بالإنجليزية)"), { type: ML, def: HEADER_EN, visibleIf: ["cv_model", "1|2"] }),
+    F("cv_logo_left", t("Logo de l'université", "University logo", "شعار الجامعة"), { type: "IMAGE", visibleIf: ["cv_model", "1|2"] }),
     F("cv_logo_right", t("Logo de la faculté / de l'école", "Faculty / school logo", "شعار الكلية / المدرسة"), { type: "IMAGE", visibleIf: ["cv_model", "1"] }),
     F("cv_lab", t("Laboratoire / département", "Laboratory / department", "المخبر / القسم"), { visibleIf: ["cv_model", "2"] }),
     F("cv_group", t("Jour et heure de la séance", "Session day and time", "يوم وساعة الحصة"), { visibleIf: ["cv_model", "2"] }),
@@ -44,13 +48,38 @@ export const COVER = [
         options: [t("Oui", "Yes", "نعم"), t("Non", "No", "لا")], visibleIf: ["cv_model", "2"] }),
     F("cv_border", t("Bordure autour de la page de garde", "Border around the cover page", "إطار حول صفحة الغلاف"), { type: "CHOICE",
         options: [t("Non", "No", "لا"), t("Oui", "Yes", "نعم")], visibleIf: ["cv_model", "!0"] }),
-    F("cv_supervision", t("Sous la supervision de", "Supervised by", "تحت إشراف"), { type: LIST, hint: H_AUTHORS, visibleIf: ["cv_model", "1"] }),
+    F("cv_dept", t("Département, filière ou mention (sous les établissements)", "Department or programme (below the institutions)", "القسم أو الشعبة (تحت المؤسسات)"), { type: ML, visibleIf: ["cv_model", "3"],
+        hint: t("Une ligne par niveau, par exemple le département en français puis en anglais.", "One line per level, e.g. the department in French then in English.", "سطر لكل مستوى.") }),
+    F("cv_photo", t("Image d'illustration (facultatif)", "Illustration (optional)", "صورة توضيحية (اختياري)"), { type: "IMAGE", visibleIf: ["cv_model", "3"] }),
+    F("cv_box", t("Texte encadré (facultatif)", "Boxed text (optional)", "نص في إطار (اختياري)"), { visibleIf: ["cv_model", "3"],
+        hint: t("Par exemple : Filière : Génie logiciel", "For example: Programme: Software engineering", "مثال: الشعبة: هندسة البرمجيات") }),
+    F("cv_supervision", t("Sous la supervision de", "Supervised by", "تحت إشراف"), { type: LIST, hint: H_AUTHORS, visibleIf: ["cv_model", "1|3"] }),
     F("cv_year", t("Année académique", "Academic year", "السنة الجامعية"), { def: YEAR, visibleIf: ["cv_model", "!0"] }),
 ];
 
+/** Établissements de la page de garde (modèle « plusieurs établissements ») : autant qu'on veut, chacun avec son logo. */
+export const COVER_INSTS = G("cv_insts", t("Établissements (logos illimités)", "Institutions (unlimited logos)", "المؤسسات (شعارات غير محدودة)"),
+    t("Établissement", "Institution", "مؤسسة"), [
+        F("inst_logo", t("Logo", "Logo", "الشعار"), { type: "IMAGE" }),
+        F("inst_top", t("Texte au-dessus du logo", "Text above the logo", "النص فوق الشعار"), { type: ML,
+            hint: t("Une ligne par niveau. ***** pour un séparateur, _texte_ pour l'italique.", "One line per level. ***** for a separator, _text_ for italics.", "سطر لكل مستوى. ***** للفاصل و _نص_ للمائل.") }),
+        F("inst_bottom", t("Texte sous le logo (nom, adresse, contacts)", "Text below the logo (name, address, contacts)", "النص تحت الشعار (الاسم، العنوان، الاتصال)"), { type: ML }),
+    ], { startItems: 0 });
+
+/** Deux établissements prêts à compléter, à la première ouverture du modèle. */
+export function seedInsts(lang) {
+    const en = lang === "en";
+    return [
+        { inst_top: en ? "REPUBLIC OF CAMEROON\n**********\nPeace – Work – Fatherland" : "REPUBLIQUE DU CAMEROUN\n**********\nPaix – Travail – Patrie",
+            inst_bottom: en ? "UNIVERSITY OF …\n**********\n_UNIVERSITE DE …_\n**********\nP.O. Box … – Tel. …" : "UNIVERSITE DE …\n**********\n_THE UNIVERSITY OF …_\n**********\nBP … – Tél. …" },
+        { inst_top: en ? "REPUBLIQUE DU CAMEROUN\n**********\nPaix – Travail – Patrie" : "REPUBLIC OF CAMEROON\n**********\nPeace – Work – Fatherland",
+            inst_bottom: en ? "SCHOOL OF …\n**********\n_ECOLE …_\n**********\nTel. … – Email …" : "ECOLE / FACULTE …\n**********\n_SCHOOL / FACULTY OF …_\n**********\nTél. … – E-mail …" },
+    ];
+}
+
 const NO_IMAGE = new Set(["authors", "attendees", "absents", "agenda", "columns", "fields", "options", "data", "sender_address", "recipient",
     "org_details", "closing", "purpose", "attachments", "copies", "references", "calc", "desc",
-    "author_info", "director", "supervisors", "jury", "abbreviations", "epigraph", "dedication", "faculty"]);
+    "author_info", "director", "supervisors", "jury", "abbreviations", "epigraph", "dedication", "faculty", "inst_top", "inst_bottom"]);
 
 /** Une rubrique peut-elle recevoir une image ? */
 export function allowsImage(type, f) {
@@ -84,9 +113,15 @@ function cover(f, lang, o) {
     const model = parseInt(f.v("cv_model"), 10) || 0;
     if (f.cover && model > 0) {
         d.coverModel = model === 2 ? "TP" : "EXPOSE";
-        d.headerLeft = f.v("cv_header_fr"); d.headerRight = f.v("cv_header_en");
-        d.logoLeftRef = f.v("cv_logo_left");
-        d.logoRightRef = model === 1 ? f.v("cv_logo_right") : "";
+        if (model === 3) {
+            d.insts = f.items("cv_insts").map((it) => ({ top: String(it.inst_top || "").trim(), bottom: String(it.inst_bottom || "").trim(), logoRef: String(it.inst_logo || "").trim(), logo: null }));
+            d.instLayout = f.choice("cv_inst_layout");
+            d.deptLines = f.v("cv_dept"); d.photoRef = f.v("cv_photo"); d.boxText = f.v("cv_box");
+        } else {
+            d.headerLeft = f.v("cv_header_fr"); d.headerRight = f.v("cv_header_en");
+            d.logoLeftRef = f.v("cv_logo_left");
+            d.logoRightRef = model === 1 ? f.v("cv_logo_right") : "";
+        }
         d.supervision = f.v("cv_supervision"); d.group = f.v("cv_group"); d.infoLines = f.v("cv_info");
         if (model === 2) { d.extra = ""; d.institution = f.v("cv_lab"); }
         d.date = f.v("cv_year") || o.date;

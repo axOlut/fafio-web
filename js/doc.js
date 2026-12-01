@@ -120,6 +120,8 @@ export class Doc {
         this.logoLeft = null; this.logoRight = null; this.supervision = ""; this.group = ""; this.infoLines = "";
         this.participantsLabel = "NOMS DES PARTICIPANTS :"; this.themeLabel = "THEME"; this.supervisionLabel = "Sous la supervision de";
         this.memberHeader = []; this.members = []; this.membersLabel = "MEMBRES DU GROUPE"; this.banner = "";
+        // Modèle « plusieurs établissements » : [{ top, bottom, logoRef, logo }], disposition 0 côte à côte, 1 centrée, 2 bandeau de logos
+        this.insts = []; this.instLayout = 0; this.deptLines = ""; this.photoRef = ""; this.photo = null; this.boxText = "";
         this.gradeBoxes = false; this.gradeLabel = "NOTE FINALE"; this.observationLabel = "OBSERVATION"; this.yearLabel = "Année académique";
         this.pageBorder = false; this.breakBeforeH1 = false;
         this.romanPrelim = false; this.chapters = false; this.chapterWord = "CHAPITRE";

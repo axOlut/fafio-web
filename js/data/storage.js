@@ -59,7 +59,7 @@ export function imageRefs(data) {
     const scan = (obj) => {
         for (const [k, v] of Object.entries(obj || {})) {
             if (typeof v !== "string") continue;
-            if (v.startsWith("img_") && (k.endsWith("__img") || k === "image" || k === "photo" || k.startsWith("cv_logo"))) out.add(v);
+            if (v.startsWith("img_") && (k.endsWith("__img") || k === "image" || k === "photo" || k.startsWith("cv_logo") || k === "cv_photo" || k === "inst_logo")) out.add(v);
             // image insérée dans un texte : « obj.ID » = « image␟img_…␟légende »
             if (k.startsWith("obj.") && v.startsWith("image\u001F")) { const ref = v.split("\u001F")[1]; if (ref && ref.startsWith("img_")) out.add(ref); }
         }
