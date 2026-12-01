@@ -952,8 +952,8 @@ class PagePainter {
         const im = imageOf(b.png);
         const iw = im ? im.naturalWidth : b.pxW, ih = im ? im.naturalHeight : b.pxH;
         if (!iw || !ih) return;
-        let w = this.contentW, h = w * ih / iw;
-        const maxH = this.ph * 0.45;
+        let w = this.contentW * (b.small ? 0.32 : 1), h = w * ih / iw;
+        const maxH = this.ph * (b.small ? 0.3 : 0.45);
         if (h > maxH) { h = maxH; w = h * iw / ih; }
         this.ensure(h + 8);
         const x = this.left + (this.contentW - w) / 2;

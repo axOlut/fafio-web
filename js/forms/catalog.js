@@ -100,8 +100,14 @@ export const CHART_TYPES_ALL = [...CHART_TYPES,
     t("Organigramme", "Organisation chart", "الهيكل التنظيمي")];
 
 export const FIGURES = G("figures", t("Images et graphiques", "Images and charts", "الصور والرسوم البيانية"), t("Figure", "Figure", "شكل"), [
-    F("kind", t("Type", "Type", "النوع"), { type: "CHOICE", options: [t("Image", "Image", "صورة"), t("Graphique", "Chart", "رسم بياني")] }),
-    F("image", t("Image", "Image", "الصورة"), { type: "IMAGE", visibleIf: ["kind", "0"] }),
+    F("kind", t("Type", "Type", "النوع"), { type: "CHOICE", options: [t("Image", "Image", "صورة"), t("Graphique", "Chart", "رسم بياني"),
+        t("Planche de photos a), b), c)", "Photo plate a), b), c)", "لوحة صور أ)، ب)، ج)")] }),
+    F("image", t("Image", "Image", "الصورة"), { type: "IMAGE", visibleIf: ["kind", "0|2"] }),
+    F("image2", t("Photo b)", "Photo b)", "الصورة ب)"), { type: "IMAGE", visibleIf: ["kind", "2"] }),
+    F("image3", t("Photo c) (facultatif)", "Photo c) (optional)", "الصورة ج) (اختياري)"), { type: "IMAGE", visibleIf: ["kind", "2"] }),
+    F("image4", t("Photo d) (facultatif)", "Photo d) (optional)", "الصورة د) (اختياري)"), { type: "IMAGE", visibleIf: ["kind", "2"] }),
+    F("plate_labels", t("Légende de chaque photo (facultatif)", "Caption of each photo (optional)", "تعليق كل صورة (اختياري)"), { type: ML, visibleIf: ["kind", "2"],
+        hint: t("Une ligne par photo, dans l'ordre : « Gélules », « Flacons »…", "One line per photo, in order: \"Capsules\", \"Bottles\"…", "سطر لكل صورة بالترتيب") }),
     F("chart_type", t("Type de graphique", "Chart type", "نوع الرسم البياني"), { type: "CHOICE", options: CHART_TYPES_ALL, visibleIf: ["kind", "1"] }),
     F("x_label", t("Nom de l'axe horizontal (X) — pour un chronogramme : les mois, séparés par des virgules", "Horizontal axis name (X) — for a timeline: the months, separated by commas", "اسم المحور الأفقي (س) — للمخطط الزمني: الأشهر مفصولة بفواصل"), { visibleIf: ["kind", "1"] }),
     F("y_label", t("Nom de l'axe vertical (Y)", "Vertical axis name (Y)", "اسم المحور العمودي (ص)"), { visibleIf: ["kind", "1"] }),
@@ -125,6 +131,17 @@ function running(d, f) {
     if (f.v("cv_running") !== "1") return;
     d.runAcademic = true;
     d.runFootMid = f.v("cv_foot_mid");
+}
+
+/** Page « L'auteur » en fin de document : photo et biographie. */
+function authorPage(d, f, l) {
+    const bio = f.v("author_bio"), photo = f.v("author_photo");
+    if (!bio && !photo) return;
+    const br = Block.pageBreak(); br.tail = true;
+    d.add(br);
+    d.heading(t("L'auteur", "About the author", "المؤلف").get(l));
+    if (photo) { const b = Block.slot(photo, ""); if (b) { b.small = true; b.noCaption = true; d.add(b); } }
+    if (bio) d.para(bio);
 }
 
 /** Champs de la fiche de certification de l'originalité (mémoire, rapport de stage). */
@@ -390,6 +407,9 @@ const STAGE = {
         F("abstract", t("Abstract en anglais (facultatif)", "Abstract in English (optional)", "ملخص بالإنجليزية (اختياري)"), { type: ML }),
         F("references", t("Références bibliographiques (facultatif)", "References (optional)", "المراجع (اختياري)"), { type: LIST, hint: H_ONE_PER_LINE }),
         F("annexes", t("Annexes (facultatif)", "Appendices (optional)", "ملاحق (اختياري)"), { type: ML }),
+        F("author_photo", t("Page « L'auteur » : photo (facultatif)", "\"About the author\" page: photo (optional)", "صفحة « المؤلف »: صورة (اختياري)"), { type: "IMAGE" }),
+        F("author_bio", t("Page « L'auteur » : biographie (facultatif)", "\"About the author\" page: biography (optional)", "صفحة « المؤلف »: نبذة (اختياري)"), { type: ML,
+            hint: t("Parcours, diplômes, thème, contacts. Le bouton ✦ IA peut la rédiger à partir de tes informations.", "Background, degrees, topic, contacts. The ✦ AI button can write it from your details.", "المسار، الشهادات، الموضوع، الاتصال. يمكن لزر ✦ كتابتها.") }),
     ],
     build(f, c) {
         const l = c.lang;
@@ -457,6 +477,7 @@ const STAGE = {
         d.rubric(f.values, "conclusion", L_CONCLUSION.get(l));
         d.rubric(f.values, "references", t("Références bibliographiques", "References", "المراجع").get(l), "BULLETS");
         d.rubric(f.values, "annexes", t("Annexes", "Appendices", "ملاحق").get(l));
+        authorPage(d, f, l);
         return d;
     },
 };
@@ -1158,6 +1179,9 @@ const MEMOIRE = {
         F("perspectives", t("Perspectives (facultatif)", "Future work (optional)", "الآفاق (اختياري)"), { type: ML }),
         F("references", t("Références bibliographiques", "References", "المراجع"), { type: LIST, hint: H_ONE_PER_LINE }),
         F("annexes", t("Annexes (facultatif)", "Appendices (optional)", "ملاحق (اختياري)"), { type: ML }),
+        F("author_photo", t("Page « L'auteur » : photo (facultatif)", "\"About the author\" page: photo (optional)", "صفحة « المؤلف »: صورة (اختياري)"), { type: "IMAGE" }),
+        F("author_bio", t("Page « L'auteur » : biographie (facultatif)", "\"About the author\" page: biography (optional)", "صفحة « المؤلف »: نبذة (اختياري)"), { type: ML,
+            hint: t("Parcours, diplômes, thème, contacts. Le bouton ✦ IA peut la rédiger à partir de tes informations.", "Background, degrees, topic, contacts. The ✦ AI button can write it from your details.", "المسار، الشهادات، الموضوع، الاتصال. يمكن لزر ✦ كتابتها.") }),
     ],
     build(f, c) {
         const l = c.lang;
@@ -1260,6 +1284,7 @@ const MEMOIRE = {
         }
         d.rubric(f.values, "references", t("Références bibliographiques", "References", "المراجع").get(l), "BULLETS");
         d.rubric(f.values, "annexes", t("Annexes", "Appendices", "ملاحق").get(l), "RICH");
+        authorPage(d, f, l);
         return d;
     },
 };

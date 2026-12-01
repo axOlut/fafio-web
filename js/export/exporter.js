@@ -103,8 +103,52 @@ export async function buildDoc(type, data, lang, forWord = false) {
             doc.cv.place = cvPlace(doc);
         }
     }
+    await composePlates(data, images);
     applyFigures(doc, data, lang, images);
     return doc;
+}
+
+/** Planches de photos a), b), c) : les photos d'une figure assemblées en une seule image, chacune avec sa lettre. */
+async function composePlates(data, images) {
+    const items = new Form(data).items("figures").filter((it) => it.kind === "2");
+    for (const it of items) {
+        const refs = ["image", "image2", "image3", "image4"].map((k) => it[k]).filter((r) => r && images.has(r));
+        if (refs.length < 2) continue;
+        const bmps = [];
+        for (const r of refs) { try { bmps.push(await createImageBitmap(new Blob([images.get(r).data]))); } catch (e) { /* image illisible */ } }
+        if (bmps.length < 2) continue;
+        const labels = String(it.plate_labels || "").split("\n").map((x) => x.trim());
+        const W = 1600, gap = 24, lab = 64;
+        const rows = bmps.length === 4 ? [bmps.slice(0, 2), bmps.slice(2)] : [bmps];
+        const heights = rows.map((r) => Math.min(760, (W - gap * (r.length + 1)) / r.reduce((a, b) => a + b.width / b.height, 0)));
+        const H = heights.reduce((a, h) => a + h + lab, 0) + gap;
+        const cv = document.createElement("canvas");
+        cv.width = W; cv.height = Math.round(H);
+        const c = cv.getContext("2d");
+        c.fillStyle = "#fff"; c.fillRect(0, 0, W, H);
+        let y = gap / 2, k = 0;
+        rows.forEach((r, ri) => {
+            const h = heights[ri];
+            const total = r.reduce((a, b) => a + (b.width / b.height) * h, 0) + gap * (r.length - 1);
+            let x = (W - total) / 2;
+            for (const b of r) {
+                const w = (b.width / b.height) * h;
+                c.drawImage(b, x, y, w, h);
+                const letter = String.fromCharCode(97 + k) + ")";
+                const label = labels[k] ? `${letter} ${labels[k]}` : letter;
+                c.fillStyle = "#1F2937"; c.font = "600 32px Inter, Arial, sans-serif"; c.textAlign = "center"; c.textBaseline = "alphabetic";
+                let txt = label;
+                while (txt.length > 2 && c.measureText(txt).width > w) txt = txt.slice(0, -2) + "…";
+                c.fillText(txt, x + w / 2, y + h + 44);
+                x += w + gap; k++;
+            }
+            y += h + lab;
+        });
+        const url = cv.toDataURL("image/jpeg", 0.9);
+        const bytes = Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (ch) => ch.charCodeAt(0));
+        const key = "plate_" + refs.join("_");
+        images.set(key, { data: bytes, w: W, h: Math.round(H) });
+    }
 }
 
 // ---------------------------------------------------------------- Figures
@@ -157,7 +201,8 @@ function applyFigures(doc, data, lang, images) {
             doc.blocks.splice(i, 1);
             const l = images.get(b.ref);
             const img = l ? Block.image(l.data, l.w, l.h, "jpeg") : null;
-            if (img) { doc.blocks.splice(i, 0, img, caption(b.legend || "")); i += 2; }
+            if (img && b.noCaption) { img.small = !!b.small; doc.blocks.splice(i, 0, img); i += 1; }
+            else if (img) { doc.blocks.splice(i, 0, img, caption(b.legend || "")); i += 2; }
             continue;
         }
         i++;
@@ -218,6 +263,12 @@ function visual(item, color, images, lang) {
         const img = renderChart({ type, title: "", xLabel: item.x_label || "", yLabel: item.y_label || "", points, data: item.data || "", lang, accent: color });
         return img ? { bytes: img.png, w: img.width, h: img.height, type: "png" } : null;
     }
+    if (item.kind === "2") {
+        const refs = ["image", "image2", "image3", "image4"].map((k) => item[k]).filter((r) => r && images.has(r));
+        const key = "plate_" + refs.join("_");
+        const p = images.get(key) || images.get(item.image || "");
+        return p ? { bytes: p.data, w: p.w, h: p.h, type: "jpeg" } : null;
+    }
     const l = images.get(item.image || "");
     return l ? { bytes: l.data, w: l.w, h: l.h, type: "jpeg" } : null;
 }
@@ -225,7 +276,9 @@ function visual(item, color, images, lang) {
 function insertBlocks(doc, v, legendText, after) {
     const image = Block.image(v.bytes, v.w, v.h, v.type);
     if (!image) return;
-    let index = doc.blocks.length;
+    // sans section choisie : avant la page « L'auteur » s'il y en a une, sinon à la fin
+    const tail = doc.blocks.findIndex((b) => b.tail);
+    let index = tail >= 0 ? tail : doc.blocks.length;
     if (after) {
         const h = doc.blocks.findIndex((b) => b.type === "HEADING" && b.level >= 1 && b.text.trim() === after);
         if (h >= 0) {

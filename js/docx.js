@@ -1192,10 +1192,10 @@ export function writeDocx(doc) {
 
     function image(b, blk) {
         let idx = addImage(blk.png, blk.imgType);
-        let maxW = ~~textWidth * 635; // twips -> EMU
+        let maxW = ~~(textWidth * 635 * (blk.small ? 0.32 : 1)); // twips -> EMU
         let cx = ~~blk.pxW * 9525;
         let cy = ~~blk.pxH * 9525;
-        if (cx > maxW) {
+        if (cx > maxW || blk.small) {
             cy = Math.floor(cy * maxW / cx);
             cx = maxW;
         }

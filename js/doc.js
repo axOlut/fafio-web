@@ -107,7 +107,7 @@ export class Slide {
 
 const UNNUMBERED = ["introduction", "conclusion", "références", "references", "reference", "bibliographie", "bibliography",
     "remerciements", "acknowledg", "annexe", "appendix", "appendices", "résumé", "abstract", "sommaire", "plan de travail",
-    "dédicace", "dedication", "liste des", "list of", "fiche de certification", "certification of originality", "attestation", "table des matières", "table of contents", "épigraphe", "avant-propos", "foreword",
+    "dédicace", "dedication", "liste des", "list of", "fiche de certification", "certification of originality", "attestation", "l'auteur", "about the author", "المؤلف", "table des matières", "table of contents", "épigraphe", "avant-propos", "foreword",
     "glossaire", "glossary", "sigles", "abréviations", "abbreviations", "إهداء", "قائمة", "ملاحق",
     "مقدمة", "خاتمة", "المراجع", "شكر", "ملخص"];
 const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX"];
