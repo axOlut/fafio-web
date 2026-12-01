@@ -120,7 +120,8 @@ class PagePainter {
 
     finish() {
         if (!this.open) return;
-        if (this.numbered) {
+        if (this.numbered && this.doc.runAcademic) this.drawAcademic();
+        else if (this.numbered) {
             this.drawFooter();
             if (this.theme.runningHeader && this.doc.title.trim()) {
                 const hp = this.tp(7.5, false, true, 0x7F7F7F);
@@ -188,6 +189,31 @@ class PagePainter {
         if (!d.romanPrelim) return String(n);
         if (main > 0 && n >= main) return String(n - main + 1);
         return romanLower(n - (d.cover && d.pageBorder ? 1 : 0));
+    }
+
+    /** En-tête « titre … année » et pied de page « auteur – diplôme – Page n », séparés du texte par un filet. */
+    drawAcademic() {
+        const { c, doc, left, contentW, ph, margin } = this;
+        const hy = margin * 0.55;
+        const hp = this.tp(7.5, false, true, 0x4B5563);
+        const year = String(doc.date || "").trim();
+        const yp = this.tp(7.5, true, false, 0x4B5563); yp.align = doc.rtl ? "left" : "right";
+        const yw = year ? measure(c, year, yp) + 16 : 0;
+        if (doc.title.trim()) drawText(c, ellipsize(c, doc.title, hp, contentW - yw), doc.rtl ? left + contentW : left, hy, doc.rtl ? Object.assign(hp, { align: "right" }) : hp, doc.rtl);
+        if (year) drawText(c, year, doc.rtl ? left : left + contentW, hy, yp, doc.rtl);
+        this.line(left, hy + 5, left + contentW, hy + 5, this.ink, 0.8);
+        const fy = ph - margin / 2;
+        this.line(left, fy - 12, left + contentW, fy - 12, this.ink, 0.8);
+        const fp = this.tp(8, false, true, 0x374151);
+        const page = `${doc.theme.pageWord} ${this.pageLabel(this.pageNo, this.mainStart)}`;
+        const pp = this.tp(8, false, false, 0x374151); pp.align = doc.rtl ? "left" : "right";
+        const pw = measure(c, page, pp);
+        const author = docLines(doc.author).slice(0, doc.coverModel === "MEMOIRE" ? 1 : 3).join(", ");
+        const mid = String(doc.runFootMid || "").trim();
+        const third = (contentW - pw - 24) / 2;
+        if (author) drawText(c, ellipsize(c, author, fp, mid ? third : contentW - pw - 16), doc.rtl ? left + contentW : left, fy, doc.rtl ? Object.assign(fp, { align: "right" }) : fp, doc.rtl);
+        if (mid) { const mp = this.tp(8, false, false, 0x374151); mp.align = "center"; drawText(c, ellipsize(c, mid, mp, third), left + (contentW - pw) / 2 + (doc.rtl ? pw : 0), fy, mp, doc.rtl); }
+        drawText(c, page, doc.rtl ? left : left + contentW, fy, pp, doc.rtl);
     }
 
     drawFooter() {
@@ -729,6 +755,7 @@ class PagePainter {
             case "IMAGE": this.image(b); break;
             case "FIELD": this.field(b); break;
             case "CHOICES": this.choices(b); break;
+            case "SIGNS": this.signs(b); break;
             case "SPACER": this.y += 10; break;
             case "PAGE_BREAK": this.newPage(); break;
             case "DIVIDER": this.ensure(10); this.y += 4; this.line(this.left, this.y, this.left + this.contentW, this.y, this.accent, 1); this.y += 10; break;
@@ -736,6 +763,31 @@ class PagePainter {
             case "TOC": if (this.y > this.top + 1) this.newPage(); this.tocPage(false); this.newPage(); break;
             case "MAIN": if (this.y > this.top + 1) this.newPage(); this.mainStart = this.pageNo; break;
             default: break;
+        }
+    }
+
+    /** Grille de signatures, deux par rangée : fonction, place pour signer, nom en gras, « Le ……… ». */
+    signs(b) {
+        const { left, contentW } = this;
+        const list = b.items.map((x) => String(x).split("\u001F"));
+        const colW = contentW / 2;
+        for (let i = 0; i < list.length; i += 2) {
+            const row = list.slice(i, i + 2);
+            const lays = row.map(([role, name]) => [
+                this.layout(role || "", this.tp(10.5, false, false, this.ink), colW - 16, "CENTER"),
+                this.layout(name || "", this.tp(10.5, true, false, this.ink), colW - 16, "CENTER"),
+                this.layout(b.text || "", this.tp(10, false, false, 0x4B5563), colW - 16, "CENTER")]);
+            const h = Math.max(...lays.map(([a, n, d]) => a.height + 34 + n.height + 4 + d.height)) + 22;
+            this.ensure(h);
+            lays.forEach(([a, n, d], k) => {
+                const col = this.doc.rtl ? 1 - k : k;
+                const x = (row.length === 1 ? left + colW / 2 : left + col * colW) + 8;
+                let yy = this.y;
+                this.drawAt(a, x, yy); yy += a.height + 34;
+                this.drawAt(n, x, yy); yy += n.height + 4;
+                this.drawAt(d, x, yy);
+            });
+            this.y += h;
         }
     }
 

@@ -54,7 +54,9 @@ export const COVER = [
     F("cv_box", t("Texte encadré (facultatif)", "Boxed text (optional)", "نص في إطار (اختياري)"), { visibleIf: ["cv_model", "3"],
         hint: t("Par exemple : Filière : Génie logiciel", "For example: Programme: Software engineering", "مثال: الشعبة: هندسة البرمجيات") }),
     F("cv_supervision", t("Sous la supervision de", "Supervised by", "تحت إشراف"), { type: LIST, hint: H_AUTHORS, visibleIf: ["cv_model", "1|3"] }),
-    F("cv_year", t("Année académique", "Academic year", "السنة الجامعية"), { def: YEAR, visibleIf: ["cv_model", "!0"] }),
+    F("cv_year", t("Année académique", "Academic year", "السنة الجامعية"), { def: YEAR, visibleIf: ["cv_model", "!0"] }),    F("cv_running", t("En-tête et pied de page", "Header and footer", "رأس وتذييل الصفحة"), { type: "CHOICE",
+        options: [t("Selon le thème", "From the theme", "حسب النمط"), t("Académique : titre et année en haut ; auteur, diplôme et page en bas", "Academic: title and year at the top; author, degree and page at the bottom", "أكاديمي: العنوان والسنة في الأعلى؛ المؤلف والشهادة والصفحة في الأسفل")] }),
+    F("cv_foot_mid", t("Texte au milieu du pied de page (diplôme, filière…)", "Text in the middle of the footer (degree, programme…)", "نص وسط التذييل (الشهادة، الشعبة…)"), { visibleIf: ["cv_running", "1"] }),
 ];
 
 /** Établissements de la page de garde (modèle « plusieurs établissements ») : autant qu'on veut, chacun avec son logo. */
@@ -106,9 +108,42 @@ const base = (f) => { const d = new B(); d.style = f.style; d.cover = false; ret
 const labelled = (label, value) => (String(value).trim() ? `${label} : ${value}` : "");
 const join = (a, sep) => a.filter((x) => String(x).trim()).join(sep);
 
+/** En-tête et pied de page académiques : titre et année en haut ; auteur, diplôme et page en bas. */
+function running(d, f) {
+    if (f.v("cv_running") !== "1") return;
+    d.runAcademic = true;
+    d.runFootMid = f.v("cv_foot_mid");
+}
+
+/** Champs de la fiche de certification de l'originalité (mémoire, rapport de stage). */
+const certFields = () => [
+    F("certif", t("Fiche de certification de l'originalité (avec signatures)", "Certificate of originality (with signatures)", "شهادة أصالة العمل (مع التوقيعات)"), { type: "CHOICE",
+        options: [t("Non", "No", "لا"), t("Oui", "Yes", "نعم")] }),
+    F("certif_text", t("Texte de la fiche (facultatif)", "Certificate text (optional)", "نص الشهادة (اختياري)"), { type: ML, visibleIf: ["certif", "1"],
+        hint: t("Laisse vide : FAFIO rédige le texte habituel à partir de tes informations.", "Leave empty: FAFIO writes the usual text from your details.", "اتركه فارغًا: يكتب FAFIO النص المعتاد من معلوماتك.") }),
+    F("visas", t("Visas (une ligne par personne)", "Approvals (one line per person)", "التأشيرات (سطر لكل شخص)"), { type: LIST, visibleIf: ["certif", "1"],
+        hint: t("Fonction : Nom, par exemple « Visa du Chef de Département : Pr … »", "Role: Name, e.g. \"Head of Department: Prof …\"", "الوظيفة : الاسم") }),
+];
+
+/** Fiche de certification : texte (automatique ou saisi), grille de signatures et visas, sur sa propre page. */
+function certification(d, f, l, text, signers) {
+    if (f.v("certif") !== "1") return;
+    d.heading(t("Fiche de certification de l'originalité du travail", "Certificate of originality", "شهادة أصالة العمل").get(l).toUpperCase(), 0);
+    d.add(Block.spacer());
+    const own = f.v("certif_text");
+    (own ? own.split(/\n\s*\n/) : [text]).map((x) => x.replace(/\n/g, " ").trim()).filter((x) => x).forEach((x) => d.para(x));
+    d.add(Block.spacer());
+    const visas = lines(f.v("visas")).map((x) => { const m = x.search(/[:：]/); return m > 0 ? `${x.slice(0, m).trim()}\u001F${x.slice(m + 1).trim()}` : `${x}\u001F`; });
+    const sb = Block.signs([...signers.filter(([, n]) => String(n || "").trim()).map(([r, n]) => `${r}\u001F${n}`), ...visas],
+        t("Le ……………………………", "Date: ……………………", "التاريخ: ……………………").get(l));
+    if (sb) d.add(sb);
+    d.add(Block.pageBreak());
+}
+
 function cover(f, lang, o) {
     const d = base(f);
     d.cover = f.cover;
+    running(d, f);
     d.title = o.title; d.subtitle = o.subtitle; d.author = o.author; d.institution = o.institution; d.extra = o.extra || ""; d.date = o.date;
     const model = parseInt(f.v("cv_model"), 10) || 0;
     if (f.cover && model > 0) {
@@ -331,6 +366,18 @@ const STAGE = {
         F("skills", t("Compétences acquises", "Skills gained", "المهارات المكتسبة"), { type: LIST, hint: H_ONE_PER_LINE }),
         F("difficulties", t("Difficultés rencontrées", "Difficulties encountered", "الصعوبات"), { type: ML }),
         F("conclusion", L_CONCLUSION, { type: ML }),
+        // Pages préliminaires à la camerounaise (toutes facultatives)
+        F("matricule", t("Matricule (facultatif)", "Student number (optional)", "رقم التسجيل (اختياري)")),
+        ...certFields(),
+        F("dedication", t("Dédicace (facultatif)", "Dedication (optional)", "إهداء (اختياري)"), { type: ML }),
+        F("abbreviations", t("Sigles et abréviations (facultatif)", "Acronyms and abbreviations (optional)", "المختصرات (اختياري)"), { type: ML,
+            hint: t("Une par ligne : « FAO : Food and Agriculture Organization »", "One per line: \"FAO: Food and Agriculture Organization\"", "واحدة في كل سطر") }),
+        F("lists", t("Listes des tableaux et des figures", "Lists of tables and figures", "قائمتا الجداول والأشكال"), { type: "CHOICE", options: [t("Non", "No", "لا"), t("Oui", "Yes", "نعم")] }),
+        F("resume", t("Résumé (facultatif)", "Summary (optional)", "ملخص (اختياري)"), { type: ML }),
+        F("keywords", t("Mots-clés (facultatif)", "Keywords (optional)", "الكلمات المفتاحية (اختياري)")),
+        F("abstract", t("Abstract en anglais (facultatif)", "Abstract in English (optional)", "ملخص بالإنجليزية (اختياري)"), { type: ML }),
+        F("references", t("Références bibliographiques (facultatif)", "References (optional)", "المراجع (اختياري)"), { type: LIST, hint: H_ONE_PER_LINE }),
+        F("annexes", t("Annexes (facultatif)", "Appendices (optional)", "ملاحق (اختياري)"), { type: ML }),
     ],
     build(f, c) {
         const l = c.lang;
@@ -342,7 +389,53 @@ const STAGE = {
         ], "\n");
         const d = cover(f, l, { title: f.v("title"), subtitle: f.v("company"), author: f.v("author"), institution: f.v("institution"), extra, date: f.v("date") });
         if (!d.cover) { d.docTitle(f.v("title")); d.line(f.v("company"), "CENTER", true); d.line(f.v("author"), "CENTER"); d.line(f.v("period"), "CENTER"); }
+        const author = f.v("author"), mat = f.v("matricule");
+        const fr = `Je soussigné(e) ${author}${mat ? `, matricule ${mat}` : ""}, atteste que le présent rapport de stage est le fruit de mes propres travaux`
+            + `${f.v("period") ? `, effectués ${f.v("period")}` : ""}${f.v("company") ? ` au sein de ${f.v("company")}` : ""}`
+            + `${f.v("supervisor") ? `, sous l'encadrement de ${f.v("supervisor")}` : ""}${f.v("tutor") ? ` et de ${f.v("tutor")}` : ""}. `
+            + "Ce rapport est authentique et n'a pas été présenté antérieurement pour l'obtention d'un quelconque diplôme.";
+        const en = `I, the undersigned ${author}${mat ? `, student number ${mat}` : ""}, certify that this internship report is my own work`
+            + `${f.v("period") ? `, carried out ${f.v("period")}` : ""}${f.v("company") ? ` at ${f.v("company")}` : ""}`
+            + `${f.v("supervisor") ? `, under the supervision of ${f.v("supervisor")}` : ""}${f.v("tutor") ? ` and ${f.v("tutor")}` : ""}. `
+            + "This report is original and has not been submitted before for any degree.";
+        const ar = `أنا الموقع أدناه ${author}${mat ? `، رقم التسجيل ${mat}` : ""}، أشهد أن تقرير التدريب هذا ثمرة عملي الشخصي${f.v("company") ? ` في ${f.v("company")}` : ""}${f.v("supervisor") ? `، تحت إشراف ${f.v("supervisor")}` : ""}. وهو عمل أصيل لم يُقدَّم من قبل لنيل أي شهادة.`;
+        certification(d, f, l, l === "en" ? en : l === "ar" ? ar : fr, [
+            [t("Signature de l'auteur", "Author's signature", "توقيع المؤلف").get(l), author],
+            [t("Signature de l'encadreur académique", "Academic supervisor's signature", "توقيع المشرف الأكاديمي").get(l), f.v("supervisor")],
+            [t("Signature de l'encadreur professionnel", "Company tutor's signature", "توقيع المشرف المهني").get(l), f.v("tutor")],
+        ]);
+        const prelim = d.cover && ["dedication", "abbreviations", "resume", "abstract", "thanks"].some((k) => f.v(k)) || f.v("certif") === "1";
+        if (f.v("dedication")) {
+            d.heading(t("Dédicace", "Dedication", "إهداء").get(l));
+            for (let i = 0; i < 10; i++) d.add(Block.spacer());
+            d.add(Block.para(f.v("dedication"), "RIGHT", false).setItalic());
+            d.add(Block.pageBreak());
+        }
         d.rubric(f.values, "thanks", t("Remerciements", "Acknowledgements", "شكر وتقدير").get(l));
+        if (prelim) {
+            d.toc = true;
+            d.tocTitle = t("TABLE DES MATIÈRES", "TABLE OF CONTENTS", "الفهرس").get(l);
+            d.add(Block.of("TOC"));
+            if (f.v("lists") === "1") {
+                d.heading(t("Liste des tableaux", "List of tables", "قائمة الجداول").get(l));
+                const lt = Block.of("LIST"); lt.text = "tab"; d.add(lt);
+                d.heading(t("Liste des figures", "List of figures", "قائمة الأشكال").get(l));
+                const lf = Block.of("LIST"); lf.text = "fig"; d.add(lf);
+            }
+            const abbr = lines(f.v("abbreviations")).map((line) => { const m = line.search(/[:;\t]/); return m > 0 ? [line.substring(0, m).trim(), line.substring(m + 1).trim()] : [line, ""]; });
+            if (abbr.length) {
+                d.heading(t("Liste des abréviations", "List of abbreviations", "قائمة المختصرات").get(l));
+                d.add(Block.table([t("Sigle", "Acronym", "المختصر").get(l), t("Signification", "Meaning", "المعنى").get(l)], abbr));
+            }
+            if (f.v("resume")) {
+                d.heading(t("Résumé", "Summary", "ملخص").get(l));
+                d.para(f.v("resume"));
+                if (f.v("keywords")) d.add(Block.para(t("Mots-clés", "Keywords", "الكلمات المفتاحية").get(l) + " : " + f.v("keywords"), "LEFT", false).setItalic());
+            }
+            if (f.v("abstract")) { d.heading("Abstract"); d.para(f.v("abstract")); }
+            d.romanPrelim = true; d.breakBeforeH1 = true;
+            d.add(Block.of("MAIN"));
+        }
         d.rubric(f.values, "intro", L_INTRO.get(l));
         d.rubric(f.values, "presentation", t("Présentation de l'entreprise", "About the company", "تقديم المؤسسة").get(l));
         d.rubric(f.values, "missions", t("Missions réalisées", "Tasks carried out", "المهام المنجزة").get(l), "BULLETS");
@@ -350,6 +443,8 @@ const STAGE = {
         d.rubric(f.values, "skills", t("Compétences acquises", "Skills gained", "المهارات المكتسبة").get(l), "BULLETS");
         d.rubric(f.values, "difficulties", t("Difficultés rencontrées", "Difficulties encountered", "الصعوبات").get(l));
         d.rubric(f.values, "conclusion", L_CONCLUSION.get(l));
+        d.rubric(f.values, "references", t("Références bibliographiques", "References", "المراجع").get(l), "BULLETS");
+        d.rubric(f.values, "annexes", t("Annexes", "Appendices", "ملاحق").get(l));
         return d;
     },
 };
@@ -1002,7 +1097,9 @@ const MEMOIRE_COVER = [
     F("cv_logo_left", t("Logo de l'université ou de l'école", "University or school logo", "شعار الجامعة أو المدرسة"), { type: "IMAGE" }),
     F("cv_border", t("Bordure autour de la page de garde", "Border around the cover page", "إطار حول صفحة الغلاف"), { type: "CHOICE",
         options: [t("Non", "No", "لا"), t("Oui", "Yes", "نعم")], def: "1" }),
-    F("cv_year", t("Année académique", "Academic year", "السنة الجامعية"), { def: YEAR }),
+    F("cv_year", t("Année académique", "Academic year", "السنة الجامعية"), { def: YEAR }),    F("cv_running", t("En-tête et pied de page", "Header and footer", "رأس وتذييل الصفحة"), { type: "CHOICE",
+        options: [t("Selon le thème", "From the theme", "حسب النمط"), t("Académique : titre et année en haut ; auteur, diplôme et page en bas", "Academic: title and year at the top; author, degree and page at the bottom", "أكاديمي: العنوان والسنة في الأعلى؛ المؤلف والشهادة والصفحة في الأسفل")] }),
+    F("cv_foot_mid", t("Texte au milieu du pied de page (diplôme, filière…)", "Text in the middle of the footer (degree, programme…)", "نص وسط التذييل (الشهادة، الشعبة…)"), { visibleIf: ["cv_running", "1"] }),
 ];
 
 const CHAPTERS = G("chapters", t("Chapitres", "Chapters", "الفصول"), t("Chapitre", "Chapter", "الفصل"), [
@@ -1038,6 +1135,7 @@ const MEMOIRE = {
         F("abbreviations", t("Sigles et abréviations (facultatif)", "Acronyms and abbreviations (optional)", "المختصرات (اختياري)"), { type: ML,
             hint: t("Une par ligne : « OMS : Organisation mondiale de la santé »", "One per line: \"WHO: World Health Organization\"", "واحدة في كل سطر: « OMS : المنظمة العالمية للصحة »") }),
         F("lists", t("Listes des tableaux et des figures", "Lists of tables and figures", "قائمتا الجداول والأشكال"), { type: "CHOICE", options: [t("Oui", "Yes", "نعم"), t("Non", "No", "لا")] }),
+        ...certFields(),
         F("resume", t("Résumé", "Résumé (French summary)", "ملخص"), { type: ML }),
         F("keywords", t("Mots-clés", "Keywords (French)", "الكلمات المفتاحية")),
         F("abstract", t("Abstract (en anglais)", "Abstract", "ملخص بالإنجليزية (Abstract)"), { type: ML }),
@@ -1054,6 +1152,7 @@ const MEMOIRE = {
         const d = base(f);
         d.cover = f.cover;
         d.coverModel = "MEMOIRE";
+        running(d, f);
         d.title = f.v("title");
         d.author = [f.v("author"), ...lines(f.v("author_info"))].filter((x) => x).join("\n");
         d.headerLeft = f.v("cv_header_fr"); d.headerRight = f.v("cv_header_en"); d.logoLeftRef = f.v("cv_logo_left");
@@ -1082,6 +1181,20 @@ const MEMOIRE = {
         d.tocTitle = t("TABLE DES MATIÈRES", "TABLE OF CONTENTS", "الفهرس").get(l);
         d.pageWordFooter = true;
         if (!d.cover) { d.docTitle(f.v("title")); d.line(f.v("author"), "CENTER", true); d.line(degree, "CENTER"); }
+        {
+            const who = f.v("author"), m = /matricule\s*:?\s*(\S+)/i.exec(f.v("author_info")), mat = m ? m[1] : "";
+            const dirs = lines(f.v("director")).join(", ");
+            const text = {
+                fr: `Je soussigné(e) ${who}${mat ? `, matricule ${mat}` : ""}, atteste que le présent mémoire intitulé « ${f.v("title")} » est le fruit de mes propres travaux${dirs ? `, réalisés sous la direction de ${dirs}` : ""}. Ce travail est authentique et n'a pas été présenté antérieurement pour l'obtention d'un quelconque grade universitaire.`,
+                en: `I, the undersigned ${who}${mat ? `, student number ${mat}` : ""}, certify that this thesis entitled "${f.v("title")}" is my own work${dirs ? `, carried out under the supervision of ${dirs}` : ""}. This work is original and has not been submitted before for any academic degree.`,
+                ar: `أنا الموقع أدناه ${who}${mat ? `، رقم التسجيل ${mat}` : ""}، أشهد أن هذه المذكرة بعنوان « ${f.v("title")} » ثمرة عملي الشخصي${dirs ? `، تحت إشراف ${dirs}` : ""}. وهو عمل أصيل لم يُقدَّم من قبل لنيل أي درجة جامعية.`,
+            }[l] || "";
+            certification(d, f, l, text, [
+                [t("Signature de l'auteur", "Author's signature", "توقيع المؤلف").get(l), who],
+                ...lines(f.v("director")).map((x) => [t("Signature du directeur", "Supervisor's signature", "توقيع المشرف").get(l), x]),
+                ...lines(f.v("supervisors")).map((x) => [t("Signature de l'encadreur", "Co-supervisor's signature", "توقيع المؤطر").get(l), x]),
+            ]);
+        }
         if (f.v("epigraph")) {
             for (let i = 0; i < 26; i++) d.add(Block.spacer());
             d.add(Block.para(f.v("epigraph"), "RIGHT", false).setItalic());

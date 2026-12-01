@@ -60,6 +60,8 @@ export class Block {
         const b = new Block("SLOT"); b.ref = String(ref).trim(); b.legend = legend == null ? "" : String(legend).trim(); return b;
     }
     static of(type) { return new Block(type); }
+    /** Grille de signatures : items = « fonction␟nom », text = ligne de date (« Le ……… »). */
+    static signs(items, dateLine) { const b = new Block("SIGNS"); b.items = (items || []).filter((x) => String(x).trim()); b.text = safe(dateLine); return b.items.length ? b : null; }
     static math(tex) { const b = new Block("MATH"); b.text = safe(tex); b.align = "CENTER"; return b; }
     withText(t) {
         const b = new Block(this.type); b.text = safe(t);
@@ -105,7 +107,7 @@ export class Slide {
 
 const UNNUMBERED = ["introduction", "conclusion", "références", "references", "reference", "bibliographie", "bibliography",
     "remerciements", "acknowledg", "annexe", "appendix", "appendices", "résumé", "abstract", "sommaire", "plan de travail",
-    "dédicace", "dedication", "liste des", "list of", "table des matières", "table of contents", "épigraphe", "avant-propos", "foreword",
+    "dédicace", "dedication", "liste des", "list of", "fiche de certification", "certification of originality", "attestation", "table des matières", "table of contents", "épigraphe", "avant-propos", "foreword",
     "glossaire", "glossary", "sigles", "abréviations", "abbreviations", "إهداء", "قائمة", "ملاحق",
     "مقدمة", "خاتمة", "المراجع", "شكر", "ملخص"];
 const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX"];
@@ -121,6 +123,8 @@ export class Doc {
         this.participantsLabel = "NOMS DES PARTICIPANTS :"; this.themeLabel = "THEME"; this.supervisionLabel = "Sous la supervision de";
         this.memberHeader = []; this.members = []; this.membersLabel = "MEMBRES DU GROUPE"; this.banner = "";
         // Modèle « plusieurs établissements » : [{ top, bottom, logoRef, logo }], disposition 0 côte à côte, 1 centrée, 2 bandeau de logos
+        // En-tête et pied de page académiques (titre, année ; auteur, diplôme, page)
+        this.runAcademic = false; this.runFootMid = "";
         this.insts = []; this.instLayout = 0; this.deptLines = ""; this.photoRef = ""; this.photo = null; this.boxText = "";
         this.gradeBoxes = false; this.gradeLabel = "NOTE FINALE"; this.observationLabel = "OBSERVATION"; this.yearLabel = "Année académique";
         this.pageBorder = false; this.breakBeforeH1 = false;

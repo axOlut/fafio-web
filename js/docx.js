@@ -60,7 +60,7 @@ export function writeDocx(doc) {
                 + "<w:characterSpacingControl w:val=\"doNotCompress\"/><w:compat><w:compatSetting w:name=\"compatibilityMode\" "
                 + "w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat></w:settings>");
         Zip.put(zip, "word/footer1.xml", footer());
-        if (doc.theme.runningHeader) Zip.put(zip, "word/header1.xml", header());
+        if ((doc.theme.runningHeader || doc.runAcademic)) Zip.put(zip, "word/header1.xml", header());
         Zip.put(zip, "word/fontTable.xml", fontTable());
         Zip.put(zip, "word/_rels/fontTable.xml.rels", fontTableRels());
         for (let i = 0; i < embedded.length; i++) {
@@ -107,7 +107,7 @@ export function writeDocx(doc) {
         // section
         let w = doc.landscape ? 16838 : 11906, h = doc.landscape ? 11906 : 16838;
         let m = doc.landscape ? 1134 : 1418;
-        b.append("<w:sectPr>").append(doc.theme.runningHeader ? "<w:headerReference w:type=\"default\" r:id=\"rIdHeader\"/>" : "")
+        b.append("<w:sectPr>").append((doc.theme.runningHeader || doc.runAcademic) ? "<w:headerReference w:type=\"default\" r:id=\"rIdHeader\"/>" : "")
                 .append("<w:footerReference w:type=\"default\" r:id=\"rIdFooter\"/>")
                 .append("<w:pgSz w:w=\"").append(w).append("\" w:h=\"").append(h).append("\"")
                 .append(doc.landscape ? " w:orient=\"landscape\"" : "").append("/>")
@@ -438,7 +438,7 @@ export function writeDocx(doc) {
         if (!doc.romanPrelim) { if (!atPageStart(b)) b.append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"); return; }
         let pb = "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>";
         if (endsWith(b, pb)) b.setLength(b.length - pb.length);
-        b.append("<w:p><w:pPr><w:sectPr>").append(doc.theme.runningHeader ? "<w:headerReference w:type=\"default\" r:id=\"rIdHeader\"/>" : "")
+        b.append("<w:p><w:pPr><w:sectPr>").append((doc.theme.runningHeader || doc.runAcademic) ? "<w:headerReference w:type=\"default\" r:id=\"rIdHeader\"/>" : "")
                 .append("<w:footerReference w:type=\"default\" r:id=\"rIdFooter\"/>").append(pageSize())
                 .append("<w:pgNumType w:fmt=\"lowerRoman\" w:start=\"1\"/>")
                 .append(doc.cover && !doc.pageBorder ? "<w:titlePg/>" : "").append("</w:sectPr></w:pPr></w:p>");
@@ -1040,6 +1040,26 @@ export function writeDocx(doc) {
                 }
                 break;
             }
+            case "SIGNS": {
+                let colW = Math.floor(textWidth / 2);
+                let list = blk.items.map((x) => String(x).split("\u001F"));
+                let para = (t, bold, before, after, color) => "<w:p><w:pPr><w:spacing w:before=\"" + before + "\" w:after=\"" + after + "\"/><w:jc w:val=\"center\"/>" + bidi() + "</w:pPr>"
+                        + run(t || "", bold, false, color ? 20 : 22, color || null, null) + "</w:p>";
+                b.append(noBorderTable([colW, colW]));
+                for (let i = 0; i < list.length; i += 2) {
+                    let row = list.slice(i, i + 2);
+                    b.append("<w:tr><w:trPr><w:cantSplit/></w:trPr>");
+                    let content = (v) => para(v[0], false, 240, 560, null) + para(v[1], true, 0, 40, null) + para(blk.text, false, 0, 120, "4B5563");
+                    if (row.length === 1) {
+                        b.append("<w:tc><w:tcPr><w:tcW w:w=\"" + (2 * colW) + "\" w:type=\"dxa\"/><w:gridSpan w:val=\"2\"/></w:tcPr>" + content(row[0]) + "</w:tc>");
+                    } else {
+                        for (const v of (doc.rtl ? row.slice().reverse() : row)) b.append(cell(colW, content(v), "top"));
+                    }
+                    b.append("</w:tr>");
+                }
+                b.append("</w:tbl>");
+                break;
+            }
             case "SPACER":
                 b.append("<w:p/>");
                 break;
@@ -1287,7 +1307,7 @@ export function writeDocx(doc) {
                 + "<Default Extension=\"jpeg\" ContentType=\"image/jpeg\"/>"
                 + "<Default Extension=\"odttf\" ContentType=\"application/vnd.openxmlformats-officedocument.obfuscatedFont\"/>"
                 + "<Override PartName=\"/word/fontTable.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml\"/>"
-                + (doc.theme.runningHeader ? "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>" : "")
+                + ((doc.theme.runningHeader || doc.runAcademic) ? "<Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>" : "")
                 + "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>"
                 + "<Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>"
                 + "<Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/>"
@@ -1305,7 +1325,7 @@ export function writeDocx(doc) {
                 .append("<Relationship Id=\"rIdSettings\" Type=\"").append(R).append("/settings\" Target=\"settings.xml\"/>")
                 .append("<Relationship Id=\"rIdFooter\" Type=\"").append(R).append("/footer\" Target=\"footer1.xml\"/>")
                 .append("<Relationship Id=\"rIdFonts\" Type=\"").append(R).append("/fontTable\" Target=\"fontTable.xml\"/>");
-        if (doc.theme.runningHeader) b.append("<Relationship Id=\"rIdHeader\" Type=\"").append(R).append("/header\" Target=\"header1.xml\"/>");
+        if ((doc.theme.runningHeader || doc.runAcademic)) b.append("<Relationship Id=\"rIdHeader\" Type=\"").append(R).append("/header\" Target=\"header1.xml\"/>");
         for (let i = 1; i <= images.length; i++) {
             b.append("<Relationship Id=\"rIdImg").append(i).append("\" Type=\"").append(R).append("/image\" Target=\"media/image").append(i).append(".").append(imageExt.get(i - 1)).append("\"/>");
         }
@@ -1322,7 +1342,21 @@ export function writeDocx(doc) {
                 + "<w:r>" + rPr + "<w:fldChar w:fldCharType=\"separate\"/></w:r><w:r>" + rPr + "<w:t>1</w:t></w:r><w:r>" + rPr + "<w:fldChar w:fldCharType=\"end\"/></w:r>";
     }
 
+    /** Pied de page académique : auteur à gauche, diplôme au milieu, « Page n » à droite, filet au-dessus. */
+    function academicFooter() {
+        let rp = "<w:rPr><w:i/><w:color w:val=\"374151\"/><w:sz w:val=\"16\"/></w:rPr>";
+        let np = "<w:rPr><w:color w:val=\"374151\"/><w:sz w:val=\"16\"/></w:rPr>";
+        let author = docLines(doc.author).slice(0, doc.coverModel === "MEMOIRE" ? 1 : 3).join(", ");
+        let mid = String(doc.runFootMid || "").trim();
+        return XML_HEAD + "<w:ftr xmlns:w=\"" + W + "\" xmlns:r=\"" + R + "\"><w:p><w:pPr><w:pBdr><w:top w:val=\"single\" w:sz=\"6\" w:space=\"4\" w:color=\"1F2937\"/></w:pBdr>"
+                + "<w:tabs><w:tab w:val=\"center\" w:pos=\"" + Math.floor(textWidth / 2) + "\"/><w:tab w:val=\"right\" w:pos=\"" + textWidth + "\"/></w:tabs></w:pPr>"
+                + "<w:r>" + rp + "<w:t xml:space=\"preserve\">" + esc(author) + "</w:t></w:r><w:r>" + np + "<w:tab/></w:r>"
+                + "<w:r>" + np + "<w:t xml:space=\"preserve\">" + esc(mid) + "</w:t></w:r><w:r>" + np + "<w:tab/></w:r>"
+                + "<w:r>" + np + "<w:t xml:space=\"preserve\">" + esc(doc.theme.pageWord) + " </w:t></w:r>" + pageField(np) + "</w:p></w:ftr>";
+    }
+
     function footer() {
+        if (doc.runAcademic) return academicFooter();
         let head = XML_HEAD + "<w:ftr xmlns:w=\"" + W + "\" xmlns:r=\"" + R + "\">";
         let gray = "<w:rPr><w:color w:val=\"7F7F7F\"/><w:sz w:val=\"18\"/></w:rPr>";
         switch (doc.theme.pageNum) {
@@ -1370,6 +1404,11 @@ export function writeDocx(doc) {
     }
 
     function header() {
+        if (doc.runAcademic) {
+            return XML_HEAD + "<w:hdr xmlns:w=\"" + W + "\" xmlns:r=\"" + R + "\"><w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"4\" w:color=\"1F2937\"/></w:pBdr>"
+                    + "<w:tabs><w:tab w:val=\"right\" w:pos=\"" + textWidth + "\"/></w:tabs></w:pPr>"
+                    + run(doc.title, false, true, 16, "4B5563", null) + "<w:r><w:tab/></w:r>" + run(String(doc.date || ""), true, false, 16, "4B5563", null) + "</w:p></w:hdr>";
+        }
         return XML_HEAD + "<w:hdr xmlns:w=\"" + W + "\" xmlns:r=\"" + R + "\" xmlns:m=\"" + MathTex.M_NS + "\"><w:p><w:pPr><w:pBdr><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"4\" w:color=\"" + accent + "\"/></w:pBdr>"
                 + "<w:jc w:val=\"" + (doc.rtl ? "left" : "right") + "\"/></w:pPr>" + run(doc.title, false, true, 16, "7F7F7F", null) + "</w:p></w:hdr>";
     }
