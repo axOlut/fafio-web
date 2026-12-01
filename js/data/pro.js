@@ -113,8 +113,16 @@ export async function redeem(code) {
 
 /** Assistant de rédaction : task = improve, fix, expand, summarize, translate. */
 export async function ai(task, text, lang) {
-    const r = await call("/api/ai", { task, text, lang, device: deviceId() });
+    const r = await aiField(task, text, lang);
     return String(r.text || "").trim();
+}
+
+/** Aide sur une rubrique : task = continue, complete, write, ideas (ou les tâches ci-dessus).
+ * ctx = { doc, field, hint, kind: line|text|list, context }. Renvoie { text, ideas?, left, charged, credits? }.
+ * Les demandes gratuites du jour passent d'abord ; ensuite chaque demande coûte 1 crédit (erreur 402 si le solde manque). */
+export async function aiField(task, text, lang, ctx = {}) {
+    const r = await call("/api/ai", { task, text, lang, device: deviceId(), ...ctx });
+    return r.credits != null ? keep(r) : r;
 }
 
 /** Remplissage automatique : schema = champs du formulaire, files = [{ name, data (data URL) }],

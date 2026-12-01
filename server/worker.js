@@ -21,6 +21,8 @@ const REF_PER_MONTH = 10;   // parrainages récompensés par parrain et par mois
 const UNLOCK_DAYS = 7;      // un document payé se retélécharge gratuitement pendant 7 jours
 const FILL_COST = { info: 1, idea: 3 };
 const AI_PER_DAY = 10; // demandes d'IA gratuites par appareil et par jour
+const AI_COST = 1;     // au-delà des demandes gratuites du jour : 1 crédit par demande d'aide à la rédaction
+const AI_HARD = 300;   // plafond de sécurité par appareil et par jour (demandes payées comprises)
 const MAX_TEXT = 6000;
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // sans 0/O, 1/I/L
 
@@ -324,14 +326,32 @@ const TASKS = {
     expand: "À partir de ces notes, rédige des paragraphes clairs et bien construits pour un document académique (rapport, mémoire).",
     summarize: "Résume ce texte en un paragraphe court qui garde les idées principales.",
     translate: "Traduis ce texte en anglais académique (par exemple pour un abstract).",
+    // Aide par rubrique : l'IA connaît le document, la rubrique et ce qui est déjà rempli ailleurs.
+    continue: "L'utilisateur a commencé à écrire cette rubrique et a perdu le fil. Écris UNIQUEMENT la suite immédiate de son texte, "
+        + "dans son style et sa langue, pour terminer la phrase ou l'idée en cours (une à trois phrases). Ne répète pas ce qui est déjà écrit. "
+        + "Si le texte s'arrête au milieu d'un mot ou d'une phrase, commence exactement là où il s'arrête.",
+    complete: "L'utilisateur a commencé cette rubrique. Écris UNIQUEMENT la suite qui manque pour qu'elle soit complète et cohérente, "
+        + "en développant l'idée de départ et en restant cohérent avec le reste du document. Ne répète pas ce qui est déjà écrit.",
+    write: "Rédige le contenu de cette rubrique pour ce document, à partir de son intitulé et des informations déjà remplies ailleurs. "
+        + "Reste cohérent avec le thème et le type de document.",
+    ideas: "Propose exactement 3 contenus différents et prêts à l'emploi pour cette rubrique, cohérents avec le document. "
+        + "Si la rubrique contient déjà un début, chaque proposition est une suite possible de ce début (sans le répéter). "
+        + "Sépare les 3 propositions par une ligne contenant seulement ---. Pas de numéro, pas de titre.",
+};
+/** Tâches qui travaillent sur une rubrique précise (le texte peut être vide pour write et ideas). */
+const FIELD_TASKS = new Set(["continue", "complete", "write", "ideas"]);
+const KIND_RULE = {
+    line: "La rubrique est un champ d'une seule ligne : réponds par une seule ligne courte, sans point final inutile.",
+    list: "La rubrique est une liste : un élément par ligne, sans tiret ni puce ni numéro.",
+    text: "La rubrique est un texte libre : écris des phrases complètes, en paragraphes si besoin.",
 };
 
-/** Quota partagé par toutes les demandes d'IA : AI_PER_DAY par appareil et par jour. Renvoie le nombre déjà utilisé, ou null si dépassé. */
+/** Compteur des demandes d'IA du jour pour l'appareil. Le remplissage est payé en crédits : seul le plafond de sécurité l'arrête. */
 async function takeQuota(env, body, req) {
     const who = String(body.device || req.headers.get("CF-Connecting-IP") || "anon").slice(0, 40);
     const key = `ai:${who}:${today()}`;
     const used = parseInt((await env.FAFIO.get(key)) || "0", 10);
-    if (used >= AI_PER_DAY) return null;
+    if (used >= AI_HARD) return null;
     await env.FAFIO.put(key, String(used + 1), { expirationTtl: 60 * 60 * 48 });
     return used;
 }
@@ -340,27 +360,63 @@ async function ai(env, body, req) {
     const task = TASKS[body.task];
     const text = String(body.text || "").slice(0, MAX_TEXT).trim();
     if (!task) return fail("tâche inconnue");
-    if (!text) return fail("texte vide");
+    const field = FIELD_TASKS.has(body.task);
+    if (!text && !(body.task === "write" || body.task === "ideas")) return fail("texte vide");
     if (!env.GEMINI_KEY && !env.AI) return fail("assistant pas encore activé", 503);
-    const used = await takeQuota(env, body, req);
-    if (used === null) return fail(`limite de ${AI_PER_DAY} demandes par jour atteinte, reviens demain`, 429);
-    const system = task + " " + RULES;
-    if (!env.GEMINI_KEY) {
-        // IA intégrée de Cloudflare : incluse dans l'offre gratuite (10 000 « neurones » par jour), aucune clé à gérer
-        const res = await env.AI.run(env.AI_MODEL || "@cf/mistralai/mistral-small-3.1-24b-instruct", {
-            messages: [{ role: "system", content: system }, { role: "user", content: text }],
-            max_tokens: 2048, temperature: 0.4,
-        });
-        const out = String((res && res.response) || "").trim();
-        if (!out) return fail("aucune réponse", 502);
-        return json({ text: out, left: AI_PER_DAY - used - 1 });
+    // Demandes gratuites du jour, puis 1 crédit par demande
+    const who = String(body.device || req.headers.get("CF-Connecting-IP") || "anon").slice(0, 40);
+    const qKey = `ai:${who}:${today()}`;
+    const used = parseInt((await env.FAFIO.get(qKey)) || "0", 10);
+    if (used >= AI_HARD) return fail("trop de demandes aujourd'hui, reviens demain", 429);
+    const free = used < AI_PER_DAY;
+    const key = walletKey(body);
+    let w = null;
+    if (!free) {
+        if (!key) return fail(`limite de ${AI_PER_DAY} demandes gratuites par jour atteinte, reviens demain`, 429);
+        w = await getWallet(env, key);
+        if (w.credits < AI_COST) return json({ error: "crédits insuffisants", need: AI_COST, ...view(w) }, 402);
     }
-    const out = await gemini(env, system, [{ text }], false);
+    let system = task + " " + RULES;
+    let user = text;
+    if (field) {
+        const lang = LANG_NAME[body.lang] || "français";
+        system += " " + (KIND_RULE[body.kind] || KIND_RULE.text) + ` Écris en ${lang} si la rubrique est vide.`;
+        const ctx = String(body.context || "").slice(0, 4000).trim();
+        user = `Document : ${String(body.doc || "").slice(0, 120)}\nRubrique : ${String(body.field || "").slice(0, 160)}`
+            + (body.hint ? `\nConsigne de la rubrique : ${String(body.hint).slice(0, 300)}` : "")
+            + (ctx ? `\n\nDéjà rempli dans le document :\n${ctx}` : "")
+            + `\n\nTexte actuel de la rubrique :\n${text || "(vide)"}`;
+    }
+    let out;
+    try {
+        if (!env.GEMINI_KEY) {
+            // IA intégrée de Cloudflare : incluse dans l'offre gratuite (10 000 « neurones » par jour), aucune clé à gérer
+            const res = await env.AI.run(env.AI_MODEL || "@cf/mistralai/mistral-small-3.1-24b-instruct", {
+                messages: [{ role: "system", content: system }, { role: "user", content: user }],
+                max_tokens: 2048, temperature: field ? 0.7 : 0.4,
+            });
+            out = String((res && res.response) || "").trim();
+        } else {
+            out = await gemini(env, system, [{ text: user }], false, field ? 0.7 : 0.4);
+        }
+    } catch (e) {
+        return fail(String(e.message || e), 502);
+    }
     if (!out) return fail("aucune réponse", 502);
-    return json({ text: out, left: AI_PER_DAY - used - 1 });
+    // Aucune demande n'est comptée ni payée si l'IA n'a rien rendu
+    await env.FAFIO.put(qKey, String(used + 1), { expirationTtl: 60 * 60 * 48 });
+    let charged = 0;
+    if (!free) {
+        w = await getWallet(env, key);
+        w.credits -= AI_COST; charged = AI_COST;
+        await saveWallet(env, key, w);
+    }
+    const res = { text: out, left: Math.max(0, AI_PER_DAY - used - 1), charged, ...(w ? view(w) : {}) };
+    if (body.task === "ideas") res.ideas = out.split(/\n\s*-{3,}\s*\n|^\s*-{3,}\s*$/m).map((x) => x.trim()).filter((x) => x).slice(0, 3);
+    return json(res);
 }
 
-async function gemini(env, system, parts, asJson) {
+async function gemini(env, system, parts, asJson, temp = 0.4) {
     const model = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST",
@@ -368,7 +424,7 @@ async function gemini(env, system, parts, asJson) {
         body: JSON.stringify({
             systemInstruction: { parts: [{ text: system }] },
             contents: [{ role: "user", parts }],
-            generationConfig: { temperature: asJson ? 0.1 : 0.4, maxOutputTokens: 4096, ...(asJson ? { responseMimeType: "application/json" } : {}) },
+            generationConfig: { temperature: asJson ? 0.1 : temp, maxOutputTokens: 4096, ...(asJson ? { responseMimeType: "application/json" } : {}) },
         }),
     });
     const data = await r.json().catch(() => ({}));
@@ -432,14 +488,14 @@ async function fill(env, body, req) {
     let w = await getWallet(env, key);
     if (w.credits < fillCost) return json({ error: "crédits insuffisants", need: fillCost, ...view(w) }, 402);
     const used = await takeQuota(env, body, req);
-    if (used === null) return fail(`limite de ${AI_PER_DAY} demandes par jour atteinte, reviens demain`, 429);
+    if (used === null) return fail("trop de demandes aujourd'hui, reviens demain", 429);
     try {
         const out = await fillRun(env, body, schema, text, files);
         if (out instanceof Response) return out;
         w = await getWallet(env, key);
         w.credits -= fillCost;
         await saveWallet(env, key, w);
-        return json({ ...out, charged: fillCost, left: AI_PER_DAY - used - 1, ...view(w) });
+        return json({ ...out, charged: fillCost, left: Math.max(0, AI_PER_DAY - used - 1), ...view(w) });
     } catch (e) {
         return fail(String(e.message || e), 502);
     }

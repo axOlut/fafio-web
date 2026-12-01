@@ -1,5 +1,5 @@
 // Généré par tools/build_sw.py — garde FAFIO disponible hors ligne.
-const CACHE = "fafio-8168c587cb";
+const CACHE = "fafio-e3032a5ec6";
 const CORE = [
 "./",
 "css/app.css",

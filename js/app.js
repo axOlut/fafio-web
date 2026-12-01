@@ -3,7 +3,7 @@ import "./util.js";
 import { icon } from "./ui/icons.js";
 import STR from "./i18n.js";
 import { TYPES, MODULES, typeById, forModule, allowsImage, CHART_TYPES } from "./forms/catalog.js";
-import { richTools } from "./ui/rich.js";
+import { richTools, aiButton } from "./ui/rich.js";
 import { themeRow, colorRow, sizeRow } from "./ui/style.js";
 import * as Pro from "./data/pro.js";
 import { blank, isVisible, imgKey, capKey, Form } from "./forms/model.js";
@@ -362,8 +362,42 @@ async function formScreen(id) {
         window.scrollTo(0, y);
     }
 
+    // --- aide de l'IA, rubrique par rubrique
+    const clip = (v, n) => { const x = String(v || "").replace(/\[\[[^\]]*\]\]/g, "").replace(/\s*\n\s*/g, " / ").trim(); return x.length > n ? x.slice(0, n) + "…" : x; };
+    const TEXTY = ["TEXT", "MULTILINE", "LIST", "CHOICE", "NUMBER", "DATE"];
+    /** Résumé de ce qui est déjà rempli, pour que l'IA reste cohérente avec le document. */
+    function aiContext(fid, item, gid) {
+        const out = [];
+        const one = (f, v) => {
+            if (!TEXTY.includes(f.type) || f.id === fid || /^cv_(header|logo)/.test(f.id)) return;
+            const val = f.type === "CHOICE" ? (f.options[parseInt(v, 10) || 0] ? tr(f.options[parseInt(v, 10) || 0]) : "") : v;
+            if (String(val || "").trim()) out.push(`${tr(f.label)} : ${clip(val, 300)}`);
+        };
+        const top = [...type.fields, ...(type.supportsCover && data.cover ? type.coverFields || [] : [])];
+        for (const f of top) one(f, data.values[f.id]);
+        for (const g of type.groups) {
+            const items = (data.groups[g.id] || []);
+            if (g.id === gid && item) {
+                for (const f of g.fields) one(f, item[f.id]);
+                continue;
+            }
+            const rows = items.map((it) => g.fields.filter((f) => TEXTY.includes(f.type) && String(it[f.id] || "").trim()).map((f) => clip(it[f.id], 120)).join(" – ")).filter((x) => x);
+            if (rows.length) out.push(`${tr(g.label)} : ${clip(rows.join(" | "), 400)}`);
+        }
+        return out.join("\n").slice(0, 3800);
+    }
+    /** Rubriques d'une ligne où l'IA a du sens (pas les noms, numéros, dates, adresses…). */
+    const AI_LINE = new Set(["title", "doc_title", "subject", "theme", "caption", "closing", "salutation", "thanks", "note", "task", "q", "next", "job", "role", "speciality", "degree", "x_label", "y_label"]);
+    /** Listes de noms, données de tableaux et adresses : l'IA n'y a rien à inventer. */
+    const AI_SKIP = new Set(["absents", "attendees", "supervisors", "indicators", "data", "data_cols", "columns", "fields", "recipient", "sender_address", "director", "model", "attachments"]);
+    const aiOk = (f) => (f.type === "MULTILINE" || f.type === "LIST" ? !f.id.startsWith("cv_") && !AI_SKIP.has(f.id) : f.type === "TEXT" && AI_LINE.has(f.id));
+    const aiEnv = (f, item, gid) => ({
+        s, lang, pro: Pro, onCredits: creditsDialog,
+        aiCtx: () => ({ doc: tr(type.title), field: tr(f.label), hint: f.hint ? tr(f.hint) : "", kind: f.type === "LIST" ? "list" : f.type === "MULTILINE" ? "text" : "line", context: aiContext(f.id, item, gid) }),
+    });
+
     // --- champs
-    function fieldInput(f, value, onChange, ex, onStructure, gid = null) {
+    function fieldInput(f, value, onChange, ex, onStructure, gid = null, item = null) {
         const label = tr(f.label) + (f.required ? " *" : "");
         const exText = ex ? tr(ex) : "";
         const help = [];
@@ -407,14 +441,15 @@ async function formScreen(id) {
                 el.value = value || "";
                 if (multi) { el.placeholder = exText; el.rows = Math.min(10, Math.max(3, String(value || "").split("\n").length + 1)); }
                 el.addEventListener("input", () => onChange(el.value));
-                wrap.append(h("label", {}, label), el);
+                const withAi = aiOk(f);
+                wrap.append(withAi ? h("div", { class: "label-row" }, h("label", {}, label), aiButton(el, aiEnv(f, item, gid))) : h("label", {}, label), el);
                 const he = helpEl();
                 if (he) wrap.append(he);
                 if (multi && gid !== "figures" && !f.id.startsWith("cv_")) {
                     wrap.classList.add("wide-field");
                     wrap.append(richTools(el, {
                         rich: allowsImage(type, f), values: data.values, setValue: (k, v) => { data.values[k] = v; changed(); },
-                        s, tr, chartTypes: CHART_TYPES, Images, toast, lang, pro: Pro,
+                        s, tr, chartTypes: CHART_TYPES, Images, toast, lang, pro: Pro, noAi: withAi, ...aiEnv(f, item, gid),
                     }));
                 }
                 return wrap;
@@ -716,7 +751,7 @@ async function formScreen(id) {
                     index < items.length - 1 ? h("button", { class: "icon-btn", "aria-label": s("move_down"), onClick: () => { items.splice(index + 1, 0, items.splice(index, 1)[0]); changed(); rerender(); } }, icon("down")) : null,
                     h("button", { class: "icon-btn", "aria-label": s("remove"), onClick: () => { items.splice(index, 1); changed(); rerender(); } }, icon("close"))));
             for (const f of g.fields.filter((x) => isVisible(x, item))) {
-                card.appendChild(fieldInput(f, item[f.id] || "", (v) => { item[f.id] = v; changed(); }, example(type.id, g.id, f.id), rerender, g.id));
+                card.appendChild(fieldInput(f, item[f.id] || "", (v) => { item[f.id] = v; changed(); }, example(type.id, g.id, f.id), rerender, g.id, item));
                 if (g.id !== "figures" && allowsImage(type, f)) card.appendChild(rubricImage(item, f.id, (k, v) => { item[k] = v; changed(); }));
             }
             out.appendChild(card);

@@ -339,3 +339,17 @@ details.faq p { margin: 10px 0 0; color: var(--muted); }
 .consent-links a{font-weight:600}
 .consent-check{gap:10px;align-items:flex-start;font-size:14px;line-height:1.45;cursor:pointer;padding:4px 0}
 .consent-check input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--primary,#4F46E5)}
+
+/* Aide de l'IA par rubrique */
+.label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.label-row > label { font-size: 14px; color: var(--muted); margin: 0; }
+.ai-mini { flex: none; border: 1.5px solid var(--primary-soft); background: var(--primary-soft); color: var(--on-primary-soft); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; font-weight: 700; line-height: 1.4; }
+.ai-mini:hover, .ai-mini:focus-visible { border-color: var(--primary); }
+.ai-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: start; border: 1.5px solid var(--line); background: var(--surface); border-radius: 14px; padding: 12px 14px; color: inherit; }
+.ai-choice b { font-size: 15px; }
+.ai-choice.main { border-color: var(--primary); background: var(--primary-soft); color: var(--on-primary-soft); }
+.ai-choice.main .muted { color: inherit; opacity: .8; }
+.ai-idea { display: flex; flex-direction: column; gap: 8px; border: 1.5px solid var(--line); border-radius: 14px; padding: 10px; }
+.ai-idea .btn { height: 42px; }
+.ai-old { opacity: .55; }
+.ai-new { background: var(--primary-soft); color: var(--on-primary-soft); border-radius: 4px; padding: 0 2px; }

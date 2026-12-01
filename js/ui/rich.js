@@ -104,7 +104,7 @@ export function richTools(area, env) {
     const bar = el("div", { class: "rich-bar" });
     const live = el("div", { class: "rich-live" });
     bar.appendChild(el("button", { type: "button", class: "chip tool", onClick: () => formulaDialog(area, env) }, s("tool_formula")));
-    if (env.pro) bar.appendChild(el("button", { type: "button", class: "chip tool", onClick: () => aiDialog(area, env) }, s("ai_tool")));
+    if (env.pro && !env.noAi) bar.appendChild(el("button", { type: "button", class: "chip tool", onClick: () => aiDialog(area, env) }, s("ai_tool")));
     if (env.rich) {
         const menu = el("div", { class: "rich-menu hidden" });
         const item = (label, fn) => el("button", { type: "button", onClick: () => { menu.classList.add("hidden"); fn(); } }, label);
@@ -311,32 +311,95 @@ function tableDialog(area, env, editId) {
     ]);
 }
 
-// ---------------------------------------------------------------- Assistant de rédaction (IA)
+// ---------------------------------------------------------------- Assistant de rédaction (IA), rubrique par rubrique
 
 const AI_TASKS = [["improve", "ai_improve"], ["fix", "ai_fix"], ["expand", "ai_expand"], ["summarize", "ai_summarize"], ["translate", "ai_translate"]];
+let aiLeft = null; // demandes gratuites restantes aujourd'hui (connu après la première demande)
 
-function aiDialog(area, env) {
+/** Raccorde la suite proposée par l'IA au texte déjà écrit. */
+export function joinAi(text, add, kind) {
+    const a = String(text || ""), b = String(add || "").replace(/^\s+/, (m) => (m.includes("\n") ? "\n" : ""));
+    if (!a.trim()) return b.trim();
+    if (kind === "list") return a.replace(/\s+$/, "") + "\n" + b.trim();
+    if (/\s$/.test(a) || /^[\n,.;:!?)\]»…]/.test(b)) return a + b;
+    return a + " " + b;
+}
+
+/** Petit bouton « ✦ IA » placé à côté d'une rubrique. */
+export function aiButton(input, env) {
+    return el("button", { type: "button", class: "ai-mini", title: env.s("ai_title"), "aria-label": env.s("ai_title"), onClick: () => aiDialog(input, env) }, "✦ ", env.s("ai_short"));
+}
+
+/** Assistant d'une rubrique : continuer, compléter, rédiger, 3 idées, puis améliorer, corriger, développer, résumer, traduire.
+ * env.aiCtx() = { doc, field, hint, kind, context } ; env.onCredits(need, have) ouvre l'achat de crédits. */
+export function aiDialog(input, env) {
     const { s, pro } = env;
+    const ctx = env.aiCtx ? env.aiCtx() : {};
+    const kind = ctx.kind || "text";
     const body = el("div", { class: "stack-s" });
-    const text = area.value || "";
-    const apply = (v) => { area.value = v; area.dispatchEvent(new Event("input", { bubbles: true })); back.remove(); };
+    const text = input.value || "";
+    const set = (v) => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); back.remove(); };
+    const note = () => el("div", { class: "small muted" }, aiLeft == null ? s("ai_free_note") : aiLeft > 0 ? s("ai_free_left", aiLeft) : s("ai_paid_note"));
+    const btn = (label, sub, onClick, main) => el("button", { type: "button", class: "ai-choice" + (main ? " main" : ""), onClick },
+        el("b", {}, label), sub ? el("span", { class: "small muted" }, sub) : "");
     const menu = (err) => {
         if (!pro.online()) { body.replaceChildren(el("div", { class: "muted" }, s("pro_offline"))); return; }
-        if (!text.trim()) { body.replaceChildren(el("div", { class: "muted" }, s("ai_empty"))); return; }
-        body.replaceChildren(err ? el("div", { class: "small danger-t" }, err) : "",
-            ...AI_TASKS.map(([task, key]) => el("button", { type: "button", class: "btn ghost", style: { width: "100%" }, onClick: () => run(task) }, s(key))));
+        const empty = !text.trim();
+        const items = [];
+        if (err) items.push(el("div", { class: "small danger-t" }, err));
+        if (empty) {
+            items.push(btn(s("ai_write"), s("ai_write_sub"), () => run("write"), true));
+            items.push(btn(s("ai_ideas"), s("ai_ideas_sub"), () => run("ideas")));
+        } else {
+            items.push(btn(s("ai_continue"), s("ai_continue_sub"), () => run("continue"), true));
+            items.push(btn(s("ai_complete"), s("ai_complete_sub"), () => run("complete")));
+            items.push(btn(s("ai_ideas"), s("ai_ideas_next_sub"), () => run("ideas")));
+            items.push(el("div", { class: "chips", style: { marginTop: "4px" } },
+                ...AI_TASKS.map(([task, key]) => el("button", { type: "button", class: "chip", onClick: () => run(task) }, s(key)))));
+        }
+        items.push(note());
+        body.replaceChildren(...items);
     };
     const run = async (task) => {
         body.replaceChildren(el("div", { class: "row" }, el("div", { class: "spinner" }), el("span", {}, s("ai_working"))));
+        let r;
         try {
-            const out = await pro.ai(task, text, env.lang);
-            if (!out) { menu(""); return; }
-            body.replaceChildren(el("div", { class: "rich-ai" }, out), el("div", { class: "small muted" }, s("ai_note")),
-                el("div", { class: "row", style: { flexWrap: "wrap", gap: "8px" } },
-                    el("button", { type: "button", class: "btn", onClick: () => apply(out) }, s("ai_replace")),
-                    el("button", { type: "button", class: "btn soft", onClick: () => apply(text.trimEnd() + "\n" + out) }, s("ai_append"))));
-        } catch (e) { menu(s("ai_error", e.message)); }
+            r = await pro.aiField(task, text, env.lang, ctx);
+        } catch (e) {
+            if (e.status === 402 && e.data) {
+                menu(s("ai_need", e.data.need));
+                if (env.onCredits) env.onCredits(e.data.need, e.data.credits);
+            } else menu(s("ai_error", e.message));
+            return;
+        }
+        if (typeof r.left === "number") aiLeft = r.left;
+        const out = String(r.text || "").trim();
+        if (!out) { menu(""); return; }
+        const paid = r.charged ? el("div", { class: "small muted" }, s("ai_charged", r.charged)) : note();
+        const again = el("button", { type: "button", class: "btn ghost", onClick: () => run(task) }, s("ai_retry"));
+        const backBtn = el("button", { type: "button", class: "btn ghost", onClick: () => menu("") }, s("ai_back"));
+        if (task === "ideas") {
+            const ideas = (r.ideas && r.ideas.length ? r.ideas : [out]);
+            body.replaceChildren(...ideas.map((idea) => el("div", { class: "ai-idea" },
+                el("div", { class: "rich-ai" }, idea),
+                el("button", { type: "button", class: "btn soft", onClick: () => set(joinAi(text, idea, kind)) }, s(text.trim() ? "ai_use_after" : "ai_use")))),
+                el("div", { class: "small muted" }, s("ai_note")), paid,
+                el("div", { class: "row", style: { flexWrap: "wrap", gap: "8px" } }, again, backBtn));
+            return;
+        }
+        const adds = task === "continue" || task === "complete" || task === "write";
+        const preview = adds && text.trim()
+            ? el("div", { class: "rich-ai" }, el("span", { class: "ai-old" }, text.length > 220 ? "…" + text.slice(-220) : text), el("mark", { class: "ai-new" }, joinAi(text, out, kind).slice(text.length)))
+            : el("div", { class: "rich-ai" }, out);
+        body.replaceChildren(preview, el("div", { class: "small muted" }, s("ai_note")), paid,
+            el("div", { class: "row", style: { flexWrap: "wrap", gap: "8px" } },
+                adds
+                    ? el("button", { type: "button", class: "btn", onClick: () => set(joinAi(text, out, kind)) }, s(text.trim() ? "ai_insert" : "ai_use"))
+                    : el("button", { type: "button", class: "btn", onClick: () => set(out) }, s("ai_replace")),
+                adds && text.trim() ? el("button", { type: "button", class: "btn soft", onClick: () => set(out) }, s("ai_replace_all")) : null,
+                !adds ? el("button", { type: "button", class: "btn soft", onClick: () => set(joinAi(text, out, "list")) }, s("ai_append")) : null,
+                again, backBtn));
     };
-    const back = dialog(s("ai_title"), body, [el("button", { onClick: () => back.remove() }, s("cancel"))]);
+    const back = dialog(ctx.field ? s("ai_title") + " · " + ctx.field : s("ai_title"), body, [el("button", { onClick: () => back.remove() }, s("cancel"))]);
     menu("");
 }
