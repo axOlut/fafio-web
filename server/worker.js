@@ -80,6 +80,12 @@ function kv(env) {
             if (old != null && KEEP_PREFIX.test(k)) await this.put(k, old);
             return old;
         },
+        /** Remplace la valeur seulement si elle vaut encore « old » ; renvoie vrai si c'est fait. */
+        async cas(k, old, v) {
+            await d1Init(env);
+            const r = await env.DB.prepare("UPDATE kv SET v = ? WHERE k = ? AND v = ?").bind(String(v), k, String(old)).run();
+            return ((r && r.meta && r.meta.changes) ?? (r && r.changes) ?? 0) === 1;
+        },
         async put(k, v, opts) {
             await d1Init(env);
             const exp = opts && opts.expirationTtl ? nowSec() + opts.expirationTtl : null;
@@ -95,11 +101,35 @@ function walletKey(body) {
     return WALLET_RE.test(k) ? k : null;
 }
 
+// Écritures « tout ou rien » : un portefeuille n'est enregistré que s'il n'a pas changé entre-temps (sinon on refait le calcul
+// sur la version la plus récente). Deux demandes simultanées ne peuvent donc ni perdre ni créer de crédits.
+const loadedRaw = new WeakMap();
 async function loadWallet(env, key) {
     const raw = await kv(env).get("w:" + key);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const w = JSON.parse(raw);
+    loadedRaw.set(w, { raw, credits: w.credits, memo: w.memo || 0 });
+    return w;
 }
-const saveWallet = (env, key, w) => kv(env).put("w:" + key, JSON.stringify(w));
+async function saveWallet(env, key, w) {
+    const base = loadedRaw.get(w);
+    const store = kv(env);
+    const next = JSON.stringify(w);
+    if (!base || !store.cas) { await store.put("w:" + key, next); loadedRaw.set(w, { raw: next, credits: w.credits, memo: w.memo || 0 }); return; }
+    if (await store.cas("w:" + key, base.raw, next)) { loadedRaw.set(w, { raw: next, credits: w.credits, memo: w.memo || 0 }); return; }
+    for (let i = 0; i < 6; i++) {
+        const raw = await store.get("w:" + key);
+        const fresh = raw ? JSON.parse(raw) : {};
+        const merged = { ...fresh, ...w,
+            credits: (fresh.credits || 0) + (w.credits - base.credits),
+            memo: (fresh.memo || 0) + ((w.memo || 0) - base.memo),
+            passDocs: { ...(fresh.passDocs || {}), ...(w.passDocs || {}) } };
+        if (merged.credits < 0 || merged.memo < 0) throw new Error("solde insuffisant, réessaie");
+        const nx = JSON.stringify(merged);
+        if (await store.cas("w:" + key, raw, nx)) { Object.assign(w, merged); loadedRaw.set(w, { raw: nx, credits: merged.credits, memo: merged.memo }); return; }
+    }
+    throw new Error("trop de demandes en même temps, réessaie");
+}
 
 const REF_LEN = 3; // codes de parrainage courts : 3 caractères, lettres et chiffres (ex. K7P)
 
@@ -278,7 +308,10 @@ async function redeem(env, body) {
     const c = JSON.parse(raw);
     if (c.used) return fail("code déjà utilisé", 409);
     c.used = true; c.device = device; c.usedAt = Date.now();
-    await kv(env).put("code:" + code, JSON.stringify(c));
+    // Le code n'est pris que s'il est encore libre à cet instant précis : deux personnes en même temps → une seule l'obtient
+    const store = kv(env);
+    if (store.cas) { if (!(await store.cas("code:" + code, raw, JSON.stringify(c)))) return fail("code déjà utilisé", 409); }
+    else await store.put("code:" + code, JSON.stringify(c));
     const key = walletKey(body);
     if (key) {
         const w = await getWallet(env, key);
