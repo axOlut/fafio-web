@@ -156,7 +156,7 @@ export async function redeem(code) {
 
 /** Achat du Pack Mémoire depuis un mémoire : on revient sur ce mémoire après le paiement. */
 export async function buyMemo(docId) {
-    const r = await call("/api/pay/init", { pack: "memoire", device: deviceId(), redirect: location.href.split("#")[0] + "#/form/" + docId });
+    const r = await call("/api/pay/init", { pack: "memoire", device: deviceId(), redirect: location.href.split("#")[0] + (docId ? "#/form/" + docId : "#/settings") });
     Settings.set("pro.pendingTx", r.tx);
     Settings.set("pro.pendingDoc", docId);
     location.href = r.link;
@@ -200,6 +200,8 @@ export async function checkPending() {
         try { st = await call("/api/pay/status?tx=" + encodeURIComponent(tx)); } catch (e) { return null; }
         if (st.code) {
             Settings.set("pro.pendingTx", "");
+            // Pack Mémoire acheté hors d'un mémoire : le code est montré (pour l'application Android ou plus tard)
+            if (st.memo && !Settings.get("pro.pendingDoc", "")) return { memoCode: st.code };
             const n = await redeem(st.code).catch(() => 0);
             return { credits: n, code: st.code, memo: st.memo || 0 };
         }

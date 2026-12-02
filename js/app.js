@@ -1261,7 +1261,26 @@ function packButtons(missing = 0) {
     const list = best ? [best, ...Pro.PACKS.filter((p) => p !== best)] : Pro.PACKS;
     return [...list.map((p) => h("button", { class: p === best ? "btn" : "btn ghost", style: { width: "100%" }, onClick: async () => {
         try { await Pro.buy(p.id); } catch (e) { toast(s("pro_code_error", e.message)); }
-    } }, s("pro_pack", String(p.credits), String(p.price)) + (p === best ? " · " + s("pack_best") : ""))), customBuy(missing)];
+    } }, s("pro_pack", String(p.credits), String(p.price)) + (p === best ? " · " + s("pack_best") : ""))), customBuy(missing),
+        // Pack Mémoire acheté hors d'un mémoire (par exemple pour l'application Android) : un code est donné à la fin
+        h("button", { class: "btn ghost memo-buy", style: { width: "100%" }, onClick: async () => {
+            try { await Pro.buyMemo(""); } catch (e) { toast(s("pro_code_error", e.message)); }
+        } }, s("memo_buy_line"))];
+}
+
+/** Pack Mémoire payé hors d'un mémoire : on montre le code à entrer dans l'application (ou à utiliser ici). */
+function memoCodeDialog(code) {
+    const back = h("div", { class: "dialog-back" });
+    const close = () => back.remove();
+    back.appendChild(h("div", { class: "dialog", role: "dialog" }, h("h3", {}, s("memo_title")),
+        h("div", { class: "stack-s" }, h("div", { class: "small" }, s("memo_code_sub")),
+            h("div", { class: "memo-code" }, code),
+            h("button", { class: "btn soft", onClick: async () => { try { await navigator.clipboard.writeText(code); toast(s("copied")); } catch (e) { /* copie refusée */ } } }, s("copy")),
+            h("button", { class: "btn", onClick: async () => {
+                try { await Pro.redeem(code); toast(s("memo_code_here")); close(); } catch (e) { toast(s("pro_code_error", e.message)); }
+            } }, s("memo_code_use"))),
+        h("div", { class: "actions" }, h("button", { onClick: close }, s("cancel")))));
+    document.body.appendChild(back);
 }
 
 /** Nombre de crédits au choix : on tape le nombre, le prix s'affiche, on paie. */
@@ -1607,6 +1626,7 @@ if (Pro.online()) Pro.refresh().then(() => { if ((location.hash || "#/home").mat
 Pro.checkPending().then((r) => {
     if (!r) return;
     if (r.failed) toast(s("pro_pay_fail"));
+    else if (r.memoCode) memoCodeDialog(r.memoCode);
     else if (r.memo) { toast(s("memo_ok"), 10000); route(); }
     else { toast(s("pro_pay_ok", String(r.credits), r.code), 12000); if ((location.hash || "").includes("settings")) settings(); }
 });
