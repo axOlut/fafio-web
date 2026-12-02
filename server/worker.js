@@ -768,7 +768,7 @@ async function cloudPush(env, body) {
     }
     for (const im of imgs) {
         const ref = String(im.ref || "").slice(0, 40), data = String(im.data || "");
-        if (!/^img_[a-z0-9]+$/.test(ref) || !data || data.length > MAX_IMG) continue;
+        if (!/^img_[A-Za-z0-9._-]+$/.test(ref) || ref.includes("..") || !data || data.length > MAX_IMG) continue;
         total += data.length;
         stmts.push(o.DB.prepare("INSERT OR REPLACE INTO images (wallet, ref, w, h, data) VALUES (?, ?, ?, ?, ?)").bind(o.key, ref, Number(im.w) || 0, Number(im.h) || 0, data));
     }
