@@ -390,3 +390,13 @@ details.check li { margin: 3px 0; }
 .long-bar { height: 8px; border-radius: 99px; background: var(--primary-soft); overflow: hidden; }
 .long-bar > span { display: block; height: 100%; width: 0; background: var(--primary); transition: width .4s ease; }
 @media (prefers-reduced-motion: reduce) { .long-bar > span { transition: none; } }
+
+/* Pack Mémoire et accompagnement */
+.memo-card { border: 1.5px solid var(--primary); }
+.memo-price { color: var(--primary); font-size: 17px; white-space: nowrap; }
+.memo-list { margin: 0; padding-inline-start: 18px; display: grid; gap: 3px; }
+.memo-helper summary { cursor: pointer; list-style: none; }
+.memo-helper summary::-webkit-details-marker { display: none; }
+.memo-helper summary::after { content: "▾"; float: inline-end; color: var(--muted); }
+.memo-helper[open] summary::after { content: "▴"; }
+.memo-out { white-space: pre-wrap; max-height: 50vh; overflow: auto; }

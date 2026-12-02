@@ -14,6 +14,8 @@ const PACKS = {
 };
 // Nombre de crédits au choix : 25 F le crédit, sans bonus (les packs restent plus avantageux), de 100 F à 100 000 F.
 const CREDIT_PRICE = 25, CUSTOM_MIN = 4, CUSTOM_MAX = 4000;
+// Pack Mémoire : un mémoire entier (IA, rédaction au nombre de pages, exports illimités, kit soutenance) pour 2 000 F.
+const MEMO_PRICE = 2000;
 const WELCOME = 5;          // crédits offerts à la création du portefeuille
 const AD_REWARD = 2;        // crédits par vidéo publicitaire regardée
 const ADS_PER_DAY = 2;      // vidéos récompensées par jour
@@ -41,11 +43,11 @@ function newCode() {
     return `FAF-${s.slice(0, 4)}-${s.slice(4)}`;
 }
 
-async function createCode(env, credits, origin) {
+async function createCode(env, credits, origin, memo = 0) {
     for (let i = 0; i < 5; i++) {
         const code = newCode();
         if (await kv(env).get("code:" + code)) continue;
-        await kv(env).put("code:" + code, JSON.stringify({ credits, used: false, origin, created: Date.now() }));
+        await kv(env).put("code:" + code, JSON.stringify({ credits, memo, used: false, origin, created: Date.now() }));
         return code;
     }
     throw new Error("code");
@@ -140,7 +142,11 @@ const view = (w) => ({
     adsLeft: w.ads && w.ads.day === today() ? Math.max(0, ADS_PER_DAY - w.ads.n) : ADS_PER_DAY,
     canRefer: !w.by && !w.first,
     referred: !!w.by,
+    memo: w.memo || 0,
+    passes: Object.keys(w.passDocs || {}).slice(-60),
 });
+/** Le Pack Mémoire couvre-t-il ce document ? */
+const hasPass = (w, doc) => !!(w && doc && w.passDocs && w.passDocs[String(doc).slice(0, 60)]);
 
 async function wallet(env, body) {
     const key = walletKey(body);
@@ -179,7 +185,7 @@ async function spend(env, body) {
     const cost = Math.max(0, Math.min(20, parseInt(body.cost, 10) || 0));
     const w = await getWallet(env, key);
     let charged = 0;
-    if (cost > 0 && doc) {
+    if (cost > 0 && doc && !hasPass(w, doc)) {
         const uk = `u:${key}:${doc}`;
         const raw = await kv(env).get(uk);
         const u = raw ? JSON.parse(raw) : null;
@@ -277,9 +283,10 @@ async function redeem(env, body) {
     if (key) {
         const w = await getWallet(env, key);
         w.credits += c.credits;
+        if (c.memo) w.memo = (w.memo || 0) + c.memo;
         await firstPurchase(env, w);
         await saveWallet(env, key, w);
-        return json({ added: c.credits, ...view(w) });
+        return json({ added: c.credits, memoAdded: c.memo || 0, ...view(w) });
     }
     return json({ added: c.credits, credits: c.credits });
 }
@@ -311,6 +318,7 @@ async function fapshi(env, path, init = {}) {
 
 /** Offre choisie : un pack, ou un nombre de crédits libre (« custom »). */
 function offerOf(body) {
+    if (body.pack === "memoire") return { price: MEMO_PRICE, credits: 0, memo: 1 };
     if (body.pack === "custom") {
         const n = Math.floor(Number(body.credits));
         if (!Number.isFinite(n) || n < CUSTOM_MIN || n > CUSTOM_MAX) return null;
@@ -326,9 +334,9 @@ async function payInit(env, body) {
     const externalId = "fafio-" + Date.now().toString(36);
     const data = await fapshi(env, "/initiate-pay", {
         method: "POST",
-        body: JSON.stringify({ amount: pack.price, externalId, message: `FAFIO : ${pack.credits} crédits`, redirectUrl: String(body.redirect || "") }),
+        body: JSON.stringify({ amount: pack.price, externalId, message: pack.memo ? "FAFIO : Pack Mémoire" : `FAFIO : ${pack.credits} crédits`, redirectUrl: String(body.redirect || "") }),
     });
-    await kv(env).put("tx:" + data.transId, JSON.stringify({ pack: body.pack, credits: pack.credits, price: pack.price, status: "PENDING", created: Date.now() }), { expirationTtl: 60 * 60 * 24 * 30 });
+    await kv(env).put("tx:" + data.transId, JSON.stringify({ pack: body.pack, credits: pack.credits, memo: pack.memo || 0, price: pack.price, status: "PENDING", created: Date.now() }), { expirationTtl: 60 * 60 * 24 * 30 });
     return json({ link: data.link, tx: data.transId });
 }
 
@@ -340,9 +348,36 @@ async function settle(env, transId) {
     if (tx.code || tx.status === "FAILED" || tx.status === "EXPIRED") return tx;
     const st = await fapshi(env, "/payment-status/" + encodeURIComponent(transId));
     tx.status = st.status;
-    if (st.status === "SUCCESSFUL" && !tx.code && Number(st.amount) >= (tx.price || (PACKS[tx.pack] || {}).price || Infinity)) tx.code = await createCode(env, tx.credits, "fapshi:" + transId);
+    if (st.status === "SUCCESSFUL" && !tx.code && Number(st.amount) >= (tx.price || (PACKS[tx.pack] || {}).price || Infinity)) tx.code = await createCode(env, tx.credits, "fapshi:" + transId, tx.memo || 0);
     await kv(env).put("tx:" + transId, JSON.stringify(tx), { expirationTtl: 60 * 60 * 24 * 30 });
     return tx;
+}
+
+/** Active un Pack Mémoire acheté sur un mémoire précis. */
+async function passUse(env, body) {
+    const key = walletKey(body);
+    const doc = String(body.doc || "").slice(0, 60);
+    if (!key || !doc) return fail("document inconnu");
+    const w = await getWallet(env, key);
+    if (!hasPass(w, doc)) {
+        if (!(w.memo > 0)) return json({ error: "aucun Pack Mémoire disponible", needMemo: 1, ...view(w) }, 402);
+        w.memo -= 1;
+        w.passDocs = { ...(w.passDocs || {}), [doc]: Date.now() };
+        await saveWallet(env, key, w);
+    }
+    return json({ ok: true, ...view(w) });
+}
+
+/** Les diapositives de soutenance créées depuis un mémoire profitent du même Pack Mémoire. */
+async function passLink(env, body) {
+    const key = walletKey(body);
+    const doc = String(body.doc || "").slice(0, 60), to = String(body.to || "").slice(0, 60);
+    if (!key || !doc || !to) return fail("document inconnu");
+    const w = await getWallet(env, key);
+    if (!hasPass(w, doc)) return fail("pas de Pack Mémoire sur ce mémoire", 403);
+    const linked = Object.values(w.passDocs).filter((v) => v === "from:" + doc).length;
+    if (!w.passDocs[to] && linked < 5) { w.passDocs[to] = "from:" + doc; await saveWallet(env, key, w); }
+    return json({ ok: true, ...view(w) });
 }
 
 async function payWebhook(env, body) {
@@ -354,7 +389,7 @@ async function payStatus(env, url) {
     const transId = url.searchParams.get("tx") || "";
     const tx = await settle(env, transId);
     if (!tx) return fail("paiement inconnu", 404);
-    return json({ status: tx.status, code: tx.code || null, credits: tx.credits });
+    return json({ status: tx.status, code: tx.code || null, credits: tx.credits, memo: tx.memo || 0 });
 }
 
 // ---------------------------------------------------------------- Assistant de rédaction (Workers AI ou Gemini)
@@ -379,6 +414,21 @@ const TASKS = {
     clean: "Ce texte a été dicté à voix haute puis transcrit automatiquement. Mets-le au propre : enlève les hésitations (euh, hum, ben), "
         + "les répétitions et les faux départs, rétablis la ponctuation, les majuscules et les mots mal reconnus quand le sens est évident "
         + "(aide-toi de la rubrique et du document). Garde exactement les idées, la personne (je, nous) et la langue ; n'ajoute aucune idée.",
+    // Accompagnement du mémoire (sujet, problématique, plan) et kit soutenance
+    topics: "L'utilisateur prépare un mémoire. À partir de sa filière et de son domaine, propose exactement 5 sujets de mémoire précis, réalistes "
+        + "pour un étudiant (terrain accessible, données faciles à recueillir) et formulés comme de vrais intitulés. Un sujet par ligne, sans numéro ni tiret.",
+    problem: "À partir de ce sujet de mémoire, rédige : la problématique (une question centrale), 3 questions de recherche, 3 hypothèses, "
+        + "l'objectif général et 3 objectifs spécifiques. Présente chaque partie avec un titre « # Problématique », « # Questions de recherche », "
+        + "« # Hypothèses », « # Objectifs », puis une ligne par élément commençant par « - ».",
+    plan: "Propose le plan détaillé de ce mémoire, conforme aux usages universitaires (cadre théorique, méthodologie, résultats et analyse, discussion). "
+        + "Format strict : pour chaque chapitre une ligne « ## Titre du chapitre », puis ses sous-parties, une par ligne, commençant par « # ». "
+        + "Entre 3 et 5 chapitres, 2 à 4 sous-parties par chapitre. Pas d'introduction ni de conclusion générales (elles ont leurs propres rubriques).",
+    jury: "Voici le résumé d'un mémoire. Liste les 20 questions que le jury posera le plus probablement lors de la soutenance (sur la problématique, "
+        + "la méthode, les résultats, les limites, les perspectives). Pour chaque question, une ligne « Q : … » puis une ligne « Piste : … » "
+        + "avec une piste de réponse courte et concrète tirée du mémoire.",
+    speech: "Voici le résumé d'un mémoire. Rédige le texte que l'étudiant dira à l'oral pour présenter son mémoire devant le jury, "
+        + "au rythme d'environ 130 mots par minute pour la durée indiquée : salutations au jury, contexte, problématique, méthode, principaux résultats, "
+        + "limites, conclusion et remerciements. Phrases simples et naturelles à dire à voix haute, avec des titres « # » pour chaque partie.",
     ideas: "Propose exactement 3 contenus différents et prêts à l'emploi pour cette rubrique, cohérents avec le document. "
         + "Si la rubrique contient déjà un début, chaque proposition est une suite possible de ce début (sans le répéter). "
         + "Sépare les 3 propositions par une ligne contenant seulement ---. Pas de numéro, pas de titre.",
@@ -413,12 +463,13 @@ async function ai(env, body, req) {
     const qKey = `ai:${who}:${today()}`;
     const used = parseInt((await kv(env).get(qKey)) || "0", 10);
     if (used >= AI_HARD) return fail("trop de demandes aujourd'hui, reviens demain", 429);
-    const free = used < AI_PER_DAY;
     const key = walletKey(body);
     let w = null;
+    let free = used < AI_PER_DAY;
+    if (!free && key && body.docId) { w = await getWallet(env, key); free = hasPass(w, body.docId); }
     if (!free) {
         if (!key) return fail(`limite de ${AI_PER_DAY} demandes gratuites par jour atteinte, reviens demain`, 429);
-        w = await getWallet(env, key);
+        w = w || await getWallet(env, key);
         if (w.credits < AI_COST) return json({ error: "crédits insuffisants", need: AI_COST, ...view(w) }, 402);
     }
     let system = task + " " + RULES;
@@ -700,8 +751,8 @@ async function fill(env, body, req) {
     // Longs documents (au-delà d'environ 10 pages) : 1 crédit de plus par tranche d'environ 10 pages
     const tg = body.mode === "idea" ? targetsOf(text) : null;
     const extra = tg && tg.words > FREE_WORDS ? Math.ceil((tg.words - FREE_WORDS) / WORDS_PER_CREDIT) : 0;
-    const fillCost = (body.mode === "idea" ? FILL_COST.idea : FILL_COST.info) + extra;
     let w = await getWallet(env, key);
+    const fillCost = hasPass(w, body.docId) ? 0 : (body.mode === "idea" ? FILL_COST.idea : FILL_COST.info) + extra;
     if (w.credits < fillCost) return json({ error: "crédits insuffisants", need: fillCost, ...view(w) }, 402);
     const used = await takeQuota(env, body, req);
     if (used === null) return fail("trop de demandes aujourd'hui, reviens demain", 429);
@@ -1002,6 +1053,8 @@ export default {
                 case "/api/ai": return await ai(env, body, req);
                 case "/api/fill": return await fill(env, body, req);
                 case "/api/expand": return await expandPart(env, body);
+                case "/api/pass/use": return await passUse(env, body);
+                case "/api/pass/link": return await passLink(env, body);
                 case "/api/pay/init": return await payInit(env, body);
                 case "/api/pay/webhook": return await payWebhook(env, body);
                 case "/api/admin/codes": return await adminCodes(env, req, body);

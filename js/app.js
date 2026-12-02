@@ -398,7 +398,7 @@ async function formScreen(id) {
     const aiOk = (f) => (f.type === "MULTILINE" || f.type === "LIST" ? !f.id.startsWith("cv_") && !AI_SKIP.has(f.id) : f.type === "TEXT" && AI_LINE.has(f.id));
     const aiEnv = (f, item, gid) => ({
         s, lang, pro: Pro, onCredits: creditsDialog,
-        aiCtx: () => ({ doc: tr(type.title), field: tr(f.label), hint: f.hint ? tr(f.hint) : "", kind: f.type === "LIST" ? "list" : f.type === "MULTILINE" ? "text" : "line", context: aiContext(f.id, item, gid) }),
+        aiCtx: () => ({ doc: tr(type.title), docId: id, field: tr(f.label), hint: f.hint ? tr(f.hint) : "", kind: f.type === "LIST" ? "list" : f.type === "MULTILINE" ? "text" : "line", context: aiContext(f.id, item, gid) }),
     });
 
     // --- champs
@@ -677,7 +677,7 @@ async function formScreen(id) {
         err.before(longNote);
         drawGo = () => {
             const lt = mode === "idea" ? Pro.longTarget(text.value) : { extra: 0, words: 0, pages: 0 };
-            go.textContent = s("fill_go") + " · " + s("cost_n", (mode === "idea" ? Pro.FILL_COST.idea : Pro.FILL_COST.info) + lt.extra);
+            go.textContent = s("fill_go") + " · " + (Pro.hasPass(id) ? s("memo_included") : s("cost_n", (mode === "idea" ? Pro.FILL_COST.idea : Pro.FILL_COST.info) + lt.extra));
             longNote.textContent = lt.words > Pro.FREE_WORDS ? s("long_note", lt.pages ? s("long_pages", lt.pages) : s("long_words", lt.words)) : "";
         };
         text.addEventListener("input", () => drawGo());
@@ -690,7 +690,7 @@ async function formScreen(id) {
             const wait = h("div", { class: "row" }, h("div", { class: "spinner" }), h("span", {}, s(idea ? "fill_idea_working" : "fill_working")));
             body.appendChild(wait);
             try {
-                const opts = idea ? { mode: "idea", rule, level, length, wiki: wiki.checked } : {};
+                const opts = { docId: id, ...(idea ? { mode: "idea", rule, level, length, wiki: wiki.checked } : {}) };
                 const res = await Pro.fill(fillSchema(idea), text.value.trim(), files, lang, opts);
                 let n = applyFill(res, replace.checked);
                 if (idea) n += addSources(res.sources, replace.checked);
@@ -719,6 +719,174 @@ async function formScreen(id) {
         text.focus();
     }
 
+    // --- Pack Mémoire, accompagnement (sujet, problématique, plan) et kit soutenance
+    function memoCard() {
+        const box = h("div", { class: "card memo-card stack-s" });
+        const draw = () => {
+            if (Pro.hasPass(id)) {
+                box.replaceChildren(h("div", { class: "title-m" }, "✓ ", s("memo_active")), h("div", { class: "small muted" }, s("memo_active_sub")));
+                return;
+            }
+            const use = Pro.memoLeft() > 0;
+            box.replaceChildren(
+                h("div", { class: "row", style: { alignItems: "baseline", gap: "8px" } }, h("div", { class: "title-m grow" }, s("memo_title")), h("b", { class: "memo-price" }, s("memo_price"))),
+                h("ul", { class: "small memo-list" }, ...["memo_f1", "memo_f2", "memo_f3", "memo_f4"].map((k) => h("li", {}, s(k)))),
+                h("button", { class: "btn", style: { width: "100%" }, onClick: async () => {
+                    if (!Pro.online()) { toast(s("pro_offline")); return; }
+                    try {
+                        if (use) { await Pro.passUse(id); toast(s("memo_ok")); draw(); rerender(); }
+                        else { await persist(); await Pro.buyMemo(id); }
+                    } catch (e) { toast(s("net_error", e.message)); }
+                } }, s(use ? "memo_use" : "memo_buy")));
+        };
+        draw();
+        return box;
+    }
+
+    /** Petite fenêtre d'IA : envoie un texte, montre le résultat avec « Copier » et une action. */
+    async function memoAi(title, task, text, onUse, useLabel) {
+        const body = h("div", { class: "stack-s" }, h("div", { class: "row" }, h("div", { class: "spinner" }), h("span", {}, s("ai_working"))));
+        const back = h("div", { class: "dialog-back" });
+        const close = () => back.remove();
+        back.appendChild(h("div", { class: "dialog wide", role: "dialog" }, h("h3", {}, title), body, h("div", { class: "actions" }, h("button", { onClick: close }, s("cancel")))));
+        document.body.appendChild(back);
+        try {
+            const r = await Pro.aiField(task, text, lang, { docId: id, doc: tr(type.title) });
+            const out = String(r.text || "").trim();
+            body.replaceChildren(h("div", { class: "rich-ai memo-out" }, out),
+                r.charged ? h("div", { class: "small muted" }, s("ai_charged", r.charged)) : null,
+                h("div", { class: "row", style: { flexWrap: "wrap", gap: "8px" } },
+                    onUse ? h("button", { class: "btn", onClick: () => { onUse(out); close(); } }, useLabel) : null,
+                    h("button", { class: "btn soft", onClick: async () => { try { await navigator.clipboard.writeText(out); toast(s("copied")); } catch (e) { /* copie refusée */ } } }, s("copy"))));
+        } catch (e) {
+            body.replaceChildren(h("div", { class: "small danger-t" }, e.status === 402 && e.data ? s("ai_need", e.data.need) : s("ai_error", e.message)));
+            if (e.status === 402 && e.data) creditsDialog(e.data.need, e.data.credits);
+        }
+    }
+
+    /** Résumé du mémoire envoyé à l'IA pour le kit soutenance. */
+    function memoSummary() {
+        const v = data.values, out = [];
+        const add = (label, x, n = 600) => { const t = String(x || "").replace(/\[\[[^\]]*\]\]/g, "").trim(); if (t) out.push(label + " : " + t.slice(0, n)); };
+        add("Titre", v.title, 300); add("Diplôme", [v.degree, v.speciality].filter(Boolean).join(", "), 200);
+        add("Résumé", v.resume, 1500); add("Introduction", v.intro, 1200);
+        (data.groups.chapters || []).forEach((c, i) => add(`Chapitre ${i + 1}`, (c.title || "") + " — " + String(c.content || "").replace(/\s+/g, " "), 500));
+        add("Conclusion", v.conclusion, 1000);
+        return out.join("\n").slice(0, 5800);
+    }
+
+    let memoOpen = false;
+    function memoHelper() {
+        const field = h("input", { class: "input", placeholder: s("memo_topic_ph") });
+        const step = (label, sub, onClick) => h("button", { type: "button", class: "ai-choice", onClick }, h("b", {}, label), h("span", { class: "small muted" }, sub));
+        const applyPlan = (txt) => {
+            const chapters = [];
+            for (const line of txt.split("\n")) {
+                const l = line.trim();
+                if (/^##\s+/.test(l)) chapters.push({ title: l.replace(/^##\s+/, "").replace(/^(chapitre|chapter)\s*\d*\s*[:.–-]\s*/i, ""), content: "" });
+                else if (/^#\s+/.test(l) && chapters.length) chapters[chapters.length - 1].content += (chapters[chapters.length - 1].content ? "\n\n" : "") + l;
+            }
+            if (!chapters.length) { toast(s("ai_error", "plan")); return; }
+            data.groups.chapters = chapters; changed(); rerender(); toast(s("memo_plan_ok", chapters.length));
+        };
+        const det = h("details", { class: "card memo-helper", open: memoOpen },
+            h("summary", { class: "title-m" }, s("memo_helper")),
+            h("div", { class: "stack-s", style: { marginTop: "10px" } },
+                h("div", { class: "small muted" }, s("memo_helper_sub")),
+                h("div", { class: "label" }, s("memo_topic_label")), field,
+                step(s("memo_s1"), s("memo_s1_sub"), () => {
+                    if (!field.value.trim()) { toast(s("memo_topic_empty")); field.focus(); return; }
+                    memoAi(s("memo_s1"), "topics", field.value.trim(), (t) => { const first = t.split("\n").map((x) => x.trim()).filter(Boolean)[0]; if (first && !data.values.title) { data.values.title = first; changed(); rerender(); } }, s("memo_use_first"));
+                }),
+                step(s("memo_s2"), s("memo_s2_sub"), () => {
+                    const subj = data.values.title || field.value.trim();
+                    if (!subj) { toast(s("memo_title_empty")); return; }
+                    memoAi(s("memo_s2"), "problem", subj, (t) => { data.values.intro = [String(data.values.intro || "").trim(), t].filter(Boolean).join("\n\n"); changed(); rerender(); }, s("memo_put_intro"));
+                }),
+                step(s("memo_s3"), s("memo_s3_sub"), () => {
+                    const subj = data.values.title || field.value.trim();
+                    if (!subj) { toast(s("memo_title_empty")); return; }
+                    memoAi(s("memo_s3"), "plan", subj + (data.values.intro ? "\n\n" + String(data.values.intro).slice(0, 2000) : ""), applyPlan, s("memo_put_plan"));
+                }),
+                step(s("memo_s4"), s("memo_s4_sub"), () => ((data.groups.chapters || []).some((c) => /^#\s/m.test(c.content || "")) ? writePlanned() : fillDialog())),
+                h("div", { class: "title-m", style: { marginTop: "8px" } }, s("kit_title")),
+                h("div", { class: "small muted" }, s("kit_sub")),
+                step(s("kit_jury"), s("kit_jury_sub"), () => memoAi(s("kit_jury"), "jury", memoSummary())),
+                step(s("kit_speech"), s("kit_speech_sub"), () => memoAi(s("kit_speech"), "speech", "Durée : 15 minutes\n\n" + memoSummary())),
+                step(s("kit_slides"), s("kit_slides_sub"), () => kitSlides())));
+        det.addEventListener("toggle", () => { memoOpen = det.open; });
+        return det;
+    }
+
+    /** Rédaction du mémoire à partir du plan déjà créé : le nombre de pages, puis chaque sous-partie à sa place. */
+    function writePlanned() {
+        const pagesIn = h("input", { class: "input", type: "number", min: "10", max: "400", value: "50", inputmode: "numeric" });
+        const note = h("div", { class: "small long-note" });
+        const body = h("div", { class: "stack-s" }, h("div", { class: "small muted" }, s("memo_pages_sub")), h("div", { class: "label" }, s("memo_pages")), pagesIn, note);
+        const back = h("div", { class: "dialog-back" });
+        const close = () => back.remove();
+        const go = h("button", {}, s("fill_go"));
+        const draw = () => {
+            const lt = Pro.longTarget(`${pagesIn.value} pages`);
+            go.textContent = s("fill_go") + " · " + (Pro.hasPass(id) ? s("memo_included") : s("cost_n", Pro.FILL_COST.idea + lt.extra));
+        };
+        pagesIn.addEventListener("input", draw); draw();
+        go.addEventListener("click", async () => {
+            const n = Math.max(5, Math.min(400, parseInt(pagesIn.value, 10) || 0));
+            if (!Pro.online()) { toast(s("pro_offline")); return; }
+            go.disabled = true;
+            const wait = h("div", { class: "row" }, h("div", { class: "spinner" }), h("span", {}, s("fill_idea_working")));
+            body.appendChild(wait);
+            const plan = (data.groups.chapters || []).map((c, i) => `Chapitre ${i + 1} : ${c.title || ""}\n${String(c.content || "").split("\n").filter((l) => /^#\s/.test(l)).join("\n")}`).join("\n");
+            const keepIds = ["resume", "abstract", "keywords", "keywords_en", "intro", "conclusion", "perspectives", "dedication", "thanks"];
+            const schema = { document: tr(type.title), fields: type.fields.filter((f) => keepIds.includes(f.id) && !String(data.values[f.id] || "").trim()).map((f) => ({ id: f.id, label: tr(f.label), type: f.type })), groups: [] };
+            const idea = `Mémoire de ${n} pages.\nTitre : ${data.values.title || ""}\n${String(data.values.intro || "").slice(0, 1500)}\nPlan :\n${plan}`;
+            try {
+                const res = await Pro.fill(schema, idea, [], lang, { mode: "idea", rule: IDEA_RULE[type.id] || "facts", level: "universite", length: "long", docId: id });
+                applyFill(res, false);
+                data.longJob = res.expand ? { ...res.expand, topic: idea.slice(0, 1200) } : null;
+                if (!data.longJob) delete data.longJob;
+                changed();
+                wait.remove();
+                if (data.longJob) await longWrite(body);
+                close(); rerender();
+                toast(s("memo_written"), 6000);
+            } catch (e) {
+                wait.remove(); go.disabled = false;
+                if (e.status === 402 && e.data) creditsDialog(e.data.need, e.data.credits); else toast(s("ai_error", e.message));
+            }
+        });
+        back.appendChild(h("div", { class: "dialog", role: "dialog" }, h("h3", {}, s("memo_s4")), body, h("div", { class: "actions" }, h("button", { onClick: close }, s("cancel")), go)));
+        document.body.appendChild(back);
+        pagesIn.focus();
+    }
+
+    /** Diapositives de soutenance : nouveau document « exposé » rempli par l'IA à partir du mémoire. */
+    async function kitSlides() {
+        const slidesType = typeById("expose");
+        if (!slidesType || !String(data.values.title || "").trim()) { toast(s("memo_title_empty")); return; }
+        const d = { id: Drafts.newId(), typeId: slidesType.id, name: "", data: blank(slidesType, lang), created: Date.now() };
+        const back = h("div", { class: "dialog-back" });
+        back.appendChild(h("div", { class: "dialog", role: "dialog" }, h("h3", {}, s("kit_slides")), h("div", { class: "row" }, h("div", { class: "spinner" }), h("span", {}, s("fill_idea_working")))));
+        document.body.appendChild(back);
+        try {
+            if (Pro.hasPass(id)) await Pro.passLink(id, d.id).catch(() => {});
+            const schema = { document: tr(slidesType.title), fields: slidesType.fields.filter((f) => ["TEXT", "MULTILINE", "LIST"].includes(f.type)).map((f) => ({ id: f.id, label: tr(f.label), type: f.type })),
+                groups: slidesType.groups.map((g) => ({ id: g.id, label: tr(g.label), fields: g.fields.filter((f) => ["TEXT", "MULTILINE", "LIST"].includes(f.type)).map((f) => ({ id: f.id, label: tr(f.label), type: f.type })) })) };
+            const res = await Pro.fill(schema, "Diapositives de soutenance de mémoire, 12 diapositives, pour présenter ce mémoire au jury en 15 minutes :\n" + memoSummary(), [], lang, { mode: "idea", rule: "full", level: "universite", length: "moyen", docId: d.id });
+            Object.assign(d.data.values, res.values || {});
+            for (const [g, items] of Object.entries(res.groups || {})) d.data.groups[g] = items;
+            d.name = String(d.data.values.title || data.values.title || "").slice(0, 80);
+            await Drafts.save(d);
+            back.remove();
+            toast(s("kit_slides_ok"));
+            go("form/" + d.id);
+        } catch (e) {
+            back.remove();
+            if (e.status === 402 && e.data) creditsDialog(e.data.need, e.data.credits); else toast(s("ai_error", e.message));
+        }
+    }
+
     // --- rédaction par étapes des longs documents (mémoire de 200 pages…)
     const LONG_SMALL = /intro|conclu|resume|abstract|dedica|remerc|thanks|summary/;
     function longParts() {
@@ -727,12 +895,25 @@ async function formScreen(id) {
             parts.push({ label: tr(f.label), small: LONG_SMALL.test(f.id), get: () => String(data.values[f.id] || ""), set: (v) => { data.values[f.id] = v; } });
         }
         for (const g of type.groups) if (g.id !== "figures") for (const f of g.fields.filter((x) => x.type === "MULTILINE")) {
-            (data.groups[g.id] || []).forEach((it, i) => parts.push({
-                label: `${tr(g.itemLabel)} ${i + 1}${it.title ? " : " + it.title : ""} — ${tr(f.label)}`, small: false,
-                get: () => String(it[f.id] || ""), set: (v) => { it[f.id] = v; },
-            }));
+            (data.groups[g.id] || []).forEach((it, i) => {
+                const name = `${tr(g.itemLabel)} ${i + 1}${it.title ? " : " + it.title : ""}`;
+                const heads = String(it[f.id] || "").split("\n").filter((l) => /^#\s/.test(l)).length;
+                if (heads < 2) {
+                    parts.push({ label: `${name} — ${tr(f.label)}`, small: false, get: () => String(it[f.id] || ""), set: (v) => { it[f.id] = v; } });
+                    return;
+                }
+                // Chapitre déjà découpé (plan) : chaque sous-partie « # Titre » est rédigée à sa place
+                const split = () => String(it[f.id] || "").split(/\n(?=#\s)/);
+                for (let k = 0; k < split().length; k++) {
+                    parts.push({
+                        label: `${name} — ${(split()[k] || "").split("\n")[0].replace(/^#\s+/, "")}`, small: false, section: true,
+                        get: () => split()[k] || "",
+                        set: (v) => { const all = split(); all[k] = v.replace(/\s+$/, "") + "\n"; it[f.id] = all.join("\n"); },
+                    });
+                }
+            });
         }
-        // On n'allonge que ce que l'IA a commencé à rédiger
+        // On n'allonge que ce qui est commencé (texte ou titre de sous-partie)
         return parts.filter((p) => p.get().trim());
     }
     const countWords = (x) => (String(x || "").match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length;
@@ -870,6 +1051,7 @@ async function formScreen(id) {
             box.append(h("div", { class: "title-m" }, s("long_title")), h("div", { class: "small muted" }, s("long_resume_sub")), btn);
             nodes.push(box);
         }
+        if (type.id === "memoire") nodes.push(memoCard(), memoHelper());
         nodes.push(h("button", { type: "button", class: "card fill-card", onClick: fillDialog },
             h("span", { class: "fill-ic", "aria-hidden": "true" }, "✨"),
             h("span", { class: "grow" }, h("span", { class: "title-m" }, s("fill_title")), h("span", { class: "small muted" }, s("fill_card_sub")))));
@@ -959,7 +1141,7 @@ async function previewScreen(id) {
     const balance = h("div", { class: "small muted", style: { marginBottom: "10px" } });
     const label = { PDF: s("format_pdf"), DOCX: s("format_docx"), PPTX: s("format_pptx"), PNG: s("format_png") };
     const cost = () => Pro.costOf(type, pages, slides);
-    const price = () => (Pro.paidFor(id) >= cost() ? s("paid_badge") : s("cost_n", cost()));
+    const price = () => (Pro.hasPass(id) ? s("memo_included") : Pro.paidFor(id) >= cost() ? s("paid_badge") : s("cost_n", cost()));
     const drawChips = () => {
         chips.replaceChildren(...type.formats.map((f) => h("button", { class: "chip" + (f === format ? " on" : ""), onClick: () => { format = f; drawChips(); } },
             label[f] + (f === "PDF" ? " · " + (clean ? price() : s("free_badge")) : f === "PNG" ? "" : " · " + price()))));
@@ -1425,6 +1607,7 @@ if (Pro.online()) Pro.refresh().then(() => { if ((location.hash || "#/home").mat
 Pro.checkPending().then((r) => {
     if (!r) return;
     if (r.failed) toast(s("pro_pay_fail"));
+    else if (r.memo) { toast(s("memo_ok"), 10000); route(); }
     else { toast(s("pro_pay_ok", String(r.credits), r.code), 12000); if ((location.hash || "").includes("settings")) settings(); }
 });
 

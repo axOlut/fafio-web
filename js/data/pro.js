@@ -67,8 +67,12 @@ export function state() {
     try { return JSON.parse(Settings.get("pro.state", "")) || {}; } catch (e) { return {}; }
 }
 export const credits = () => state().credits || 0;
+/** Pack Mémoire : packs achetés pas encore utilisés, et mémoires couverts. */
+export const MEMO_PRICE = 2000;
+export const memoLeft = () => state().memo || 0;
+export const hasPass = (docId) => (state().passes || []).includes(docId);
 function keep(r) {
-    if (r && typeof r.credits === "number") Settings.set("pro.state", JSON.stringify({ credits: r.credits, ref: r.ref, adsLeft: r.adsLeft, canRefer: r.canRefer, referred: r.referred }));
+    if (r && typeof r.credits === "number") Settings.set("pro.state", JSON.stringify({ credits: r.credits, ref: r.ref, adsLeft: r.adsLeft, canRefer: r.canRefer, referred: r.referred, memo: r.memo || 0, passes: r.passes || [] }));
     return r;
 }
 
@@ -141,8 +145,24 @@ export const accountSecret = (secret, next) => call("/api/account/secret", { dev
 /** Code de recharge : renvoie le nombre de crédits ajoutés. */
 export async function redeem(code) {
     const r = keep(await call("/api/redeem", { code: String(code).trim().toUpperCase(), device: deviceId() }));
+    if (r.memoAdded) {
+        // Pack Mémoire acheté depuis un mémoire : il est activé tout de suite sur ce mémoire
+        const doc = Settings.get("pro.pendingDoc", "");
+        Settings.set("pro.pendingDoc", "");
+        if (doc) await passUse(doc).catch(() => {});
+    }
     return r.added || 0;
 }
+
+/** Achat du Pack Mémoire depuis un mémoire : on revient sur ce mémoire après le paiement. */
+export async function buyMemo(docId) {
+    const r = await call("/api/pay/init", { pack: "memoire", device: deviceId(), redirect: location.href.split("#")[0] + "#/form/" + docId });
+    Settings.set("pro.pendingTx", r.tx);
+    Settings.set("pro.pendingDoc", docId);
+    location.href = r.link;
+}
+export const passUse = async (docId) => keep(await call("/api/pass/use", { device: deviceId(), doc: docId }));
+export const passLink = async (docId, to) => keep(await call("/api/pass/link", { device: deviceId(), doc: docId, to }));
 
 /** Assistant de rédaction : task = improve, fix, expand, summarize, translate. */
 export async function ai(task, text, lang) {
@@ -181,7 +201,7 @@ export async function checkPending() {
         if (st.code) {
             Settings.set("pro.pendingTx", "");
             const n = await redeem(st.code).catch(() => 0);
-            return { credits: n, code: st.code };
+            return { credits: n, code: st.code, memo: st.memo || 0 };
         }
         if (st.status === "FAILED" || st.status === "EXPIRED") { Settings.set("pro.pendingTx", ""); return { failed: true }; }
         await new Promise((res) => setTimeout(res, 4000));
