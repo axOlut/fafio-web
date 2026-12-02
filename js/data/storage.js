@@ -90,6 +90,13 @@ export const Images = {
         await tx("images", "readwrite", (s) => s.put({ id, blob, w, h }));
         return id;
     },
+    /** Image reprise d'une sauvegarde (.fafio). */
+    async putBytes(id, bytes) {
+        const blob = new Blob([bytes], { type: "image/jpeg" });
+        let w = 0, h = 0;
+        try { const bmp = await createImageBitmap(blob); w = bmp.width; h = bmp.height; } catch (e) { /* image illisible : gardée telle quelle */ }
+        await tx("images", "readwrite", (s) => s.put({ id, blob, w, h }));
+    },
     get: (id) => tx("images", "readonly", (s) => s.get(id)),
     remove: (id) => tx("images", "readwrite", (s) => s.delete(id)),
     async bytes(id) {
@@ -109,3 +116,28 @@ export const Settings = {
     get(k, def) { try { const v = localStorage.getItem("fafio." + k); return v == null ? def : v; } catch (e) { return def; } },
     set(k, v) { try { localStorage.setItem("fafio." + k, v); } catch (e) { /* stockage indisponible */ } },
 };
+
+// ---------------------------------------------------------------- Sauvegarde d'un document dans un fichier (.fafio)
+// Même format sur le web et sur Android : { fafio: "backup", v: 1, doc: { id, typeId, name, updated, data }, images: { réf: base64 } }
+
+const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (str) => { const bin = atob(str); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return u8; };
+
+export async function backupOf(draft) {
+    const images = {};
+    for (const ref of imageRefs(draft.data)) { const b = await Images.bytes(ref); if (b) images[ref] = b64(b.data); }
+    return JSON.stringify({ fafio: "backup", v: 1, doc: { id: draft.id, typeId: draft.typeId, name: draft.name || "", updated: draft.updated || Date.now(), data: draft.data }, images });
+}
+
+/** Reprend une sauvegarde : renvoie le document ajouté (copie si le même document existe déjà ici). */
+export async function restoreBackup(text) {
+    const o = JSON.parse(text);
+    if (!o || o.fafio !== "backup" || !o.doc || !o.doc.typeId || !o.doc.data) throw new Error("backup");
+    for (const [ref, data] of Object.entries(o.images || {})) {
+        if (/^img_[A-Za-z0-9._-]+$/.test(ref) && !(await Images.get(ref))) await Images.putBytes(ref, unb64(data));
+    }
+    const exists = o.doc.id && (await Drafts.get(o.doc.id));
+    const d = { id: exists || !o.doc.id ? Drafts.newId() : String(o.doc.id), typeId: o.doc.typeId, name: o.doc.name || "", data: o.doc.data, created: Date.now() };
+    await Drafts.save(d);
+    return d;
+}

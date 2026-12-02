@@ -13,7 +13,7 @@ import { example } from "./forms/examples.js";
 import { THEMES, FONTS, themeOf, themeFor } from "./forms/themes.js";
 import { CV_MOVABLE } from "./export/cv.js";
 import { columnsOn } from "./forms/science.js";
-import { Drafts, Images, Settings } from "./data/storage.js";
+import { Drafts, Images, Settings, backupOf, restoreBackup } from "./data/storage.js";
 import { exportFile, preview, sections, fileName, EXT, MIME } from "./export/exporter.js";
 import { css } from "./export/canvasutil.js";
 import { ensureFont } from "./export/fonts.js";
@@ -281,6 +281,16 @@ async function documents() {
                 if (await confirmDialog(s("delete_confirm"), s("delete_confirm_text"), s("delete"))) { await Drafts.remove(d.id); documents(); }
             } }, icon("delete"))));
     }
+    // Reprendre un document sauvegardé dans un fichier (.fafio), venant du web ou d'Android
+    const picker = h("input", { type: "file", accept: ".fafio,application/json", style: { display: "none" } });
+    picker.addEventListener("change", async () => {
+        const f = picker.files && picker.files[0];
+        picker.value = "";
+        if (!f) return;
+        try { const d = await restoreBackup(await f.text()); toast(s("backup_restored")); go("form/" + d.id); }
+        catch (e) { toast(s("backup_bad")); }
+    });
+    body.prepend(h("button", { class: "btn soft", style: { width: "100%" }, onClick: () => picker.click() }, s("backup_import")), picker);
     mount(h("div", { class: "screen" }, topbar(s("my_documents"), () => go("home")), body));
 }
 
@@ -1230,7 +1240,19 @@ async function previewScreen(id) {
             h("div", { class: "row" },
                 h("button", { class: "btn", onClick: save }, icon("download"), s("save_to_phone")),
                 h("button", { class: "btn soft", onClick: share }, icon("share"), s("share"))),
-            h("button", { class: "btn ghost", style: { width: "100%", marginTop: "8px" }, onClick: saveDraft }, s("save_only"))))));
+            h("button", { class: "btn ghost", style: { width: "100%", marginTop: "8px" }, onClick: saveDraft }, s("save_only")),
+            h("button", { class: "btn ghost", style: { width: "100%" }, onClick: async () => {
+                // Copie de sécurité du document (texte et images) : à garder dans WhatsApp, Drive…
+                try {
+                    await Drafts.save(draft);
+                    const blob = new Blob([await backupOf(draft)], { type: "application/json" });
+                    const name = (fileName(type, draft.data, lang).replace(/\.[a-z0-9]+$/i, "") || "document") + ".fafio";
+                    const a = h("a", { href: URL.createObjectURL(blob), download: name });
+                    document.body.appendChild(a); a.click(); a.remove();
+                    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+                    toast(s("backup_done"), 6000);
+                } catch (e) { toast(s("export_error")); }
+            } }, s("backup_export"))))));
     async function render() {
         const seq = ++renderSeq;
         pagesBox.classList.add("updating");
