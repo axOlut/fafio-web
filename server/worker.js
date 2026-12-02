@@ -44,8 +44,8 @@ function newCode() {
 async function createCode(env, credits, origin) {
     for (let i = 0; i < 5; i++) {
         const code = newCode();
-        if (await env.FAFIO.get("code:" + code)) continue;
-        await env.FAFIO.put("code:" + code, JSON.stringify({ credits, used: false, origin, created: Date.now() }));
+        if (await kv(env).get("code:" + code)) continue;
+        await kv(env).put("code:" + code, JSON.stringify({ credits, used: false, origin, created: Date.now() }));
         return code;
     }
     throw new Error("code");
@@ -58,16 +58,46 @@ async function createCode(env, credits, origin) {
 const WALLET_RE = /^FAF(-[A-Z0-9]{4}){4}$/;
 const month = () => today().slice(0, 6);
 
+// ---------------------------------------------------------------- Stockage
+// Base D1 si elle est branchée au Worker (liaison « DB » : 100 000 écritures gratuites par jour), sinon KV (1 000 par jour).
+// Passage en douceur : ce qui n'est pas encore dans D1 est relu dans KV, puis recopié (portefeuilles, codes, identifiants).
+
+const KEEP_PREFIX = /^(w|ref|code|acct|acctw):/;
+let d1Ready = null;
+const d1Init = (env) => d1Ready || (d1Ready = env.DB.prepare("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, exp INTEGER)").run().catch((e) => { d1Ready = null; throw e; }));
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+function kv(env) {
+    if (!env.DB) return env.FAFIO;
+    return {
+        async get(k) {
+            await d1Init(env);
+            const r = await env.DB.prepare("SELECT v, exp FROM kv WHERE k = ?").bind(k).first();
+            if (r) return r.exp && r.exp < nowSec() ? null : r.v;
+            const old = env.FAFIO ? await env.FAFIO.get(k) : null;
+            if (old != null && KEEP_PREFIX.test(k)) await this.put(k, old);
+            return old;
+        },
+        async put(k, v, opts) {
+            await d1Init(env);
+            const exp = opts && opts.expirationTtl ? nowSec() + opts.expirationTtl : null;
+            await env.DB.prepare("INSERT INTO kv (k, v, exp) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, exp = excluded.exp").bind(k, String(v), exp).run();
+            // ménage de temps en temps : compteurs du jour et paiements expirés
+            if (Math.random() < 0.01) await env.DB.prepare("DELETE FROM kv WHERE exp IS NOT NULL AND exp < ?").bind(nowSec()).run().catch(() => {});
+        },
+    };
+}
+
 function walletKey(body) {
     const k = String(body.device || "").trim().toUpperCase();
     return WALLET_RE.test(k) ? k : null;
 }
 
 async function loadWallet(env, key) {
-    const raw = await env.FAFIO.get("w:" + key);
+    const raw = await kv(env).get("w:" + key);
     return raw ? JSON.parse(raw) : null;
 }
-const saveWallet = (env, key, w) => env.FAFIO.put("w:" + key, JSON.stringify(w));
+const saveWallet = (env, key, w) => kv(env).put("w:" + key, JSON.stringify(w));
 
 const REF_LEN = 3; // codes de parrainage courts : 3 caractères, lettres et chiffres (ex. K7P)
 
@@ -80,7 +110,7 @@ function refCode(len = REF_LEN) {
 async function freeRefCode(env) {
     for (let i = 0; i < 40; i++) {
         const ref = refCode(i < 30 ? REF_LEN : REF_LEN + 1);
-        if (!(await env.FAFIO.get("ref:" + ref))) return ref;
+        if (!(await kv(env).get("ref:" + ref))) return ref;
     }
     return refCode(REF_LEN + 2);
 }
@@ -92,14 +122,14 @@ async function getWallet(env, key, migrate = 0) {
         // Anciens codes à 6 caractères : l'appareil reçoit un code court, l'ancien reste valable.
         if (w.ref && w.ref.length > REF_LEN + 1) {
             w.ref = await freeRefCode(env);
-            await env.FAFIO.put("ref:" + w.ref, key);
+            await kv(env).put("ref:" + w.ref, key);
             await saveWallet(env, key, w);
         }
         return w;
     }
     const ref = await freeRefCode(env);
     w = { credits: WELCOME + Math.max(0, Math.min(50, parseInt(migrate, 10) || 0)), created: Date.now(), ref, by: null, first: false, ads: { day: "", n: 0 } };
-    await env.FAFIO.put("ref:" + ref, key);
+    await kv(env).put("ref:" + ref, key);
     await saveWallet(env, key, w);
     return w;
 }
@@ -151,14 +181,14 @@ async function spend(env, body) {
     let charged = 0;
     if (cost > 0 && doc) {
         const uk = `u:${key}:${doc}`;
-        const raw = await env.FAFIO.get(uk);
+        const raw = await kv(env).get(uk);
         const u = raw ? JSON.parse(raw) : null;
         const paid = u && u.until > Date.now() ? u.paid : 0;
         const need = Math.max(0, cost - paid);
         if (need > w.credits) return json({ error: "crédits insuffisants", need, ...view(w) }, 402);
         if (need > 0) {
             w.credits -= need; charged = need;
-            await env.FAFIO.put(uk, JSON.stringify({ paid: cost, until: Date.now() + UNLOCK_DAYS * 86400000 }), { expirationTtl: UNLOCK_DAYS * 86400 + 3600 });
+            await kv(env).put(uk, JSON.stringify({ paid: cost, until: Date.now() + UNLOCK_DAYS * 86400000 }), { expirationTtl: UNLOCK_DAYS * 86400 + 3600 });
         }
     }
     await firstDocument(env, w);
@@ -188,7 +218,7 @@ async function referral(env, body) {
     const w = await getWallet(env, key);
     if (w.by) return fail("un code de parrainage a déjà été utilisé sur cet appareil", 409);
     if (w.first) return fail("le code de parrainage se saisit avant le premier document", 409);
-    const sponsor = await env.FAFIO.get("ref:" + code);
+    const sponsor = await kv(env).get("ref:" + code);
     if (!sponsor) return fail("code de parrainage inconnu", 404);
     if (sponsor === key) return fail("tu ne peux pas utiliser ton propre code", 409);
     w.by = sponsor;
@@ -237,12 +267,12 @@ async function redeem(env, body) {
     const code = String(body.code || "").trim().toUpperCase();
     const device = String(body.device || "").slice(0, 40);
     if (!/^FAF-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) return fail(WALLET_RE.test(code) ? "c'est un code de sauvegarde : utilise « Restaurer mes crédits »" : "code invalide");
-    const raw = await env.FAFIO.get("code:" + code);
+    const raw = await kv(env).get("code:" + code);
     if (!raw) return fail("code inconnu", 404);
     const c = JSON.parse(raw);
     if (c.used) return fail("code déjà utilisé", 409);
     c.used = true; c.device = device; c.usedAt = Date.now();
-    await env.FAFIO.put("code:" + code, JSON.stringify(c));
+    await kv(env).put("code:" + code, JSON.stringify(c));
     const key = walletKey(body);
     if (key) {
         const w = await getWallet(env, key);
@@ -298,20 +328,20 @@ async function payInit(env, body) {
         method: "POST",
         body: JSON.stringify({ amount: pack.price, externalId, message: `FAFIO : ${pack.credits} crédits`, redirectUrl: String(body.redirect || "") }),
     });
-    await env.FAFIO.put("tx:" + data.transId, JSON.stringify({ pack: body.pack, credits: pack.credits, price: pack.price, status: "PENDING", created: Date.now() }), { expirationTtl: 60 * 60 * 24 * 30 });
+    await kv(env).put("tx:" + data.transId, JSON.stringify({ pack: body.pack, credits: pack.credits, price: pack.price, status: "PENDING", created: Date.now() }), { expirationTtl: 60 * 60 * 24 * 30 });
     return json({ link: data.link, tx: data.transId });
 }
 
 /** Vérifie le paiement auprès de Fapshi (on ne croit jamais le corps du message reçu) et crée le code une seule fois. */
 async function settle(env, transId) {
-    const raw = await env.FAFIO.get("tx:" + transId);
+    const raw = await kv(env).get("tx:" + transId);
     if (!raw) return null;
     const tx = JSON.parse(raw);
     if (tx.code || tx.status === "FAILED" || tx.status === "EXPIRED") return tx;
     const st = await fapshi(env, "/payment-status/" + encodeURIComponent(transId));
     tx.status = st.status;
     if (st.status === "SUCCESSFUL" && !tx.code && Number(st.amount) >= (tx.price || (PACKS[tx.pack] || {}).price || Infinity)) tx.code = await createCode(env, tx.credits, "fapshi:" + transId);
-    await env.FAFIO.put("tx:" + transId, JSON.stringify(tx), { expirationTtl: 60 * 60 * 24 * 30 });
+    await kv(env).put("tx:" + transId, JSON.stringify(tx), { expirationTtl: 60 * 60 * 24 * 30 });
     return tx;
 }
 
@@ -365,9 +395,9 @@ const KIND_RULE = {
 async function takeQuota(env, body, req) {
     const who = String(body.device || req.headers.get("CF-Connecting-IP") || "anon").slice(0, 40);
     const key = `ai:${who}:${today()}`;
-    const used = parseInt((await env.FAFIO.get(key)) || "0", 10);
+    const used = parseInt((await kv(env).get(key)) || "0", 10);
     if (used >= AI_HARD) return null;
-    await env.FAFIO.put(key, String(used + 1), { expirationTtl: 60 * 60 * 48 });
+    await kv(env).put(key, String(used + 1), { expirationTtl: 60 * 60 * 48 });
     return used;
 }
 
@@ -381,7 +411,7 @@ async function ai(env, body, req) {
     // Demandes gratuites du jour, puis 1 crédit par demande
     const who = String(body.device || req.headers.get("CF-Connecting-IP") || "anon").slice(0, 40);
     const qKey = `ai:${who}:${today()}`;
-    const used = parseInt((await env.FAFIO.get(qKey)) || "0", 10);
+    const used = parseInt((await kv(env).get(qKey)) || "0", 10);
     if (used >= AI_HARD) return fail("trop de demandes aujourd'hui, reviens demain", 429);
     const free = used < AI_PER_DAY;
     const key = walletKey(body);
@@ -419,7 +449,7 @@ async function ai(env, body, req) {
     }
     if (!out) return fail("aucune réponse", 502);
     // Aucune demande n'est comptée ni payée si l'IA n'a rien rendu
-    await env.FAFIO.put(qKey, String(used + 1), { expirationTtl: 60 * 60 * 48 });
+    await kv(env).put(qKey, String(used + 1), { expirationTtl: 60 * 60 * 48 });
     let charged = 0;
     if (!free) {
         w = await getWallet(env, key);
@@ -783,7 +813,7 @@ async function fillRun(env, body, schema, text, files, tg = null) {
     // La suite sera rédigée partie par partie depuis l'application, déjà payée avec ce remplissage
     const job = crypto.randomUUID();
     const missing = Math.max(0, r.expand - totals(out).words);
-    await env.FAFIO.put("job:" + job, JSON.stringify({ w: walletKey(body), left: Math.ceil(missing / 1000) + 25 }), { expirationTtl: 60 * 60 * 24 });
+    await kv(env).put("job:" + job, JSON.stringify({ w: walletKey(body), left: Math.ceil(missing / 1000) + 25 }), { expirationTtl: 60 * 60 * 24 });
     return { ...out, sources, expand: { job, words: r.expand, pages: tg.pages || 0 } };
 }
 
@@ -792,12 +822,12 @@ async function expandPart(env, body) {
     const key = walletKey(body);
     const id = String(body.job || "");
     if (!key || !/^[0-9a-f-]{36}$/.test(id)) return fail("rédaction inconnue");
-    const raw = await env.FAFIO.get("job:" + id);
+    const raw = await kv(env).get("job:" + id);
     const job = raw ? JSON.parse(raw) : null;
     if (!job || job.w !== key) return fail("rédaction terminée ou expirée", 410);
     if (job.left <= 0) return fail("rédaction terminée", 410);
     job.left -= 1;
-    await env.FAFIO.put("job:" + id, JSON.stringify(job), { expirationTtl: 60 * 60 * 24 });
+    await kv(env).put("job:" + id, JSON.stringify(job), { expirationTtl: 60 * 60 * 24 });
     const lang = LANG_NAME[body.lang] || "français";
     const text = String(body.text || "").slice(0, 200000);
     const add = Math.max(100, Math.min(2500, parseInt(body.add, 10) || 800));
@@ -807,7 +837,7 @@ async function expandPart(env, body) {
         return json({ text: out.slice(text.replace(/\s+$/, "").length).replace(/^\s+/, ""), left: job.left });
     } catch (e) {
         job.left += 1;
-        await env.FAFIO.put("job:" + id, JSON.stringify(job), { expirationTtl: 60 * 60 * 24 });
+        await kv(env).put("job:" + id, JSON.stringify(job), { expirationTtl: 60 * 60 * 24 });
         return fail(String(e.message || e), 502);
     }
 }
@@ -890,8 +920,8 @@ function sameHash(a, b) {
     return d === 0;
 }
 
-const loadAcct = async (env, handle) => { const raw = await env.FAFIO.get("acct:" + handle); return raw ? JSON.parse(raw) : null; };
-const saveAcct = (env, handle, a) => env.FAFIO.put("acct:" + handle, JSON.stringify(a));
+const loadAcct = async (env, handle) => { const raw = await kv(env).get("acct:" + handle); return raw ? JSON.parse(raw) : null; };
+const saveAcct = (env, handle, a) => kv(env).put("acct:" + handle, JSON.stringify(a));
 
 /** Crée l'accès personnalisé du portefeuille de l'appareil. */
 async function accountCreate(env, body) {
@@ -900,13 +930,13 @@ async function accountCreate(env, body) {
     const handle = cleanHandle(body.handle), secret = String(body.secret || "");
     if (!HANDLE_RE.test(handle)) return fail("identifiant invalide : 3 à 24 caractères, lettres, chiffres, point, tiret");
     if (secret.length < 6 || secret.length > 64) return fail("le code secret doit avoir au moins 6 caractères");
-    const had = await env.FAFIO.get("acctw:" + key);
+    const had = await kv(env).get("acctw:" + key);
     if (had) return fail(`cet appareil a déjà l'identifiant @${had}`);
     if (await loadAcct(env, handle)) return fail("cet identifiant est déjà pris", 409);
     await getWallet(env, key);
     const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
     await saveAcct(env, handle, { wallet: key, salt, hash: await hashSecret(secret, salt), fails: 0, locked: 0, created: Date.now() });
-    await env.FAFIO.put("acctw:" + key, handle);
+    await kv(env).put("acctw:" + key, handle);
     return json({ handle });
 }
 
@@ -932,13 +962,13 @@ async function accountLogin(env, body) {
 async function accountWho(env, body) {
     const key = walletKey(body);
     if (!key) return fail("portefeuille invalide");
-    return json({ handle: (await env.FAFIO.get("acctw:" + key)) || "" });
+    return json({ handle: (await kv(env).get("acctw:" + key)) || "" });
 }
 
 /** Changer le code secret (il faut connaître l'ancien). */
 async function accountSecret(env, body) {
     const key = walletKey(body);
-    const handle = key ? await env.FAFIO.get("acctw:" + key) : null;
+    const handle = key ? await kv(env).get("acctw:" + key) : null;
     const a = handle ? await loadAcct(env, handle) : null;
     if (!a) return fail("aucun identifiant pour cet appareil", 404);
     if (!sameHash(await hashSecret(String(body.secret || ""), a.salt), a.hash)) return fail("code secret actuel incorrect", 401);
@@ -957,7 +987,7 @@ export default {
         const url = new URL(req.url);
         if (req.method === "OPTIONS") return json({});
         try {
-            if (url.pathname === "/api/health") return json({ ok: true, ai: !!(env.GEMINI_KEY || env.AI), pay: !!(env.FAPSHI_USER && env.FAPSHI_KEY), test: env.TEST_CREDITS === "1", packs: PACKS, creditPrice: CREDIT_PRICE, wordsPerPage: WORDS_PER_PAGE, freeWords: FREE_WORDS, wordsPerCredit: WORDS_PER_CREDIT, customMin: CUSTOM_MIN, customMax: CUSTOM_MAX });
+            if (url.pathname === "/api/health") return json({ ok: true, db: !!env.DB, ai: !!(env.GEMINI_KEY || env.AI), pay: !!(env.FAPSHI_USER && env.FAPSHI_KEY), test: env.TEST_CREDITS === "1", packs: PACKS, creditPrice: CREDIT_PRICE, wordsPerPage: WORDS_PER_PAGE, freeWords: FREE_WORDS, wordsPerCredit: WORDS_PER_CREDIT, customMin: CUSTOM_MIN, customMax: CUSTOM_MAX });
             if (url.pathname === "/api/pay/status" && req.method === "GET") return await payStatus(env, url);
             if (req.method !== "POST") return fail("introuvable", 404);
             const body = await req.json().catch(() => ({}));
