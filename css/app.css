@@ -270,7 +270,9 @@ details.faq p { margin: 10px 0 0; color: var(--muted); }
     .side-grow { flex: 1; min-height: 16px; }
     .main { min-width: 0; }
     .main .screen { padding-top: 12px; }
-    .main .brandbar { display: none; }
+    /* Sur ordinateur, le logo et les paramètres sont dans la barre de gauche : on garde seulement le solde de crédits, en haut à droite */
+    .main .brandbar { justify-content: flex-end; padding: 4px 0 0; }
+    .main .brandbar > img, .main .brandbar > .grow, .main .brandbar > .icon-btn { display: none; }
     .scroll, .topbar { max-width: 1120px; padding-left: 32px; padding-right: 32px; }
     .topbar { padding-left: 24px; }
     .grid { grid-template-columns: repeat(3, 1fr); gap: 16px; }
