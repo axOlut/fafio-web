@@ -529,6 +529,7 @@ async function formScreen(id) {
     function fillSchema(idea) {
         const field = (f) => {
             const o = { id: f.id, label: tr(f.label), type: f.type };
+            if (f.required) o.required = true;
             if (f.hint) o.hint = tr(f.hint);
             if (f.type === "CHOICE") o.options = f.options.map(tr);
             return o;
@@ -603,7 +604,7 @@ async function formScreen(id) {
                 const o = {};
                 for (const f of g.fields) if (it[f.id] != null && choiceOk(f, it[f.id])) o[f.id] = it[f.id];
                 return o;
-            }).filter((o) => Object.keys(o).length);
+            }).filter((o) => Object.keys(o).length && g.fields.every((f) => !f.required || String(o[f.id] || "").trim()));
             if (!got.length) continue;
             const kept = replace ? [] : (data.groups[g.id] || []).filter((it) => Object.values(it).some((x) => String(x || "").trim()));
             data.groups[g.id] = [...kept, ...got];
@@ -1106,8 +1107,8 @@ async function formScreen(id) {
         for (const g of type.groups) {
             const items = fd.items(g.id);
             if (items.length < g.minItems) out.push(s("min_items", tr(g.label), g.minItems));
-            items.forEach((item) => g.fields.filter((f) => f.required && isVisible(f, item) && !String(item[f.id] || "").trim())
-                .forEach((f) => out.push(`${tr(g.itemLabel)} : ${tr(f.label)}`)));
+            items.forEach((item, i) => g.fields.filter((f) => f.required && isVisible(f, item) && !String(item[f.id] || "").trim())
+                .forEach((f) => out.push(`${tr(g.itemLabel)} ${i + 1} : ${tr(f.label)}`)));
         }
         return [...new Set(out)];
     }

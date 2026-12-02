@@ -732,7 +732,8 @@ function cleanFill(raw, schema) {
             if (!it || typeof it !== "object") continue;
             const o = {};
             for (const [k, v] of Object.entries(it)) if (ids.has(k) && str(v)) o[k] = str(v);
-            if (Object.keys(o).length) items.push(o);
+            // Un élément sans ses champs obligatoires (ex. une question sans texte) est écarté : il sera redemandé
+            if (Object.keys(o).length && (g.fields || []).every((f) => !f.required || o[f.id])) items.push(o);
         }
         if (items.length) groups[g.id] = items;
     }
