@@ -17,6 +17,17 @@ export const PACKS = [
 /** Nombre de crédits au choix : 25 F le crédit (sans bonus), de 4 à 4000 crédits. Mêmes valeurs que le serveur. */
 export const CREDIT_PRICE = 25, CUSTOM_MIN = 4, CUSTOM_MAX = 4000;
 export const FILL_COST = { info: 1, idea: 3 };
+/** Longs documents (comme le serveur) : environ 650 mots par page, 10 pages comprises, puis 1 crédit par tranche de 10 pages. */
+export const WORDS_PER_PAGE = 650, FREE_WORDS = 6500, WORDS_PER_CREDIT = 6500;
+export function longTarget(text) {
+    const t = String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const num = (unit) => { const m = new RegExp("(\\d{1,3}(?:[ .\\u00a0\\u202f]\\d{3})+|\\d+)\\s*(?:de\\s+|d')?(?:" + unit + ")\\b").exec(t); return m ? parseInt(m[1].replace(/[ .\u00a0\u202f]/g, ""), 10) || 0 : 0; };
+    const pages = num("pages?");
+    const words = Math.min(num("mots|words") || pages * WORDS_PER_PAGE, 300000);
+    return { pages, words, extra: words > FREE_WORDS ? Math.ceil((words - FREE_WORDS) / WORDS_PER_CREDIT) : 0 };
+}
+/** Rédaction par étapes d'un long document : la suite d'une partie (environ add mots). */
+export const expandPart = (job, part) => call("/api/expand", { device: deviceId(), job, ...part });
 export const UNLOCK_DAYS = 7;
 
 export const online = () => !!API_URL;

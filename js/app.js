@@ -673,7 +673,14 @@ async function formScreen(id) {
             err);
         drawMode();
         const go = h("button", {}, s("fill_go"));
-        drawGo = () => { go.textContent = s("fill_go") + " · " + s("cost_n", mode === "idea" ? Pro.FILL_COST.idea : Pro.FILL_COST.info); };
+        const longNote = h("div", { class: "small long-note" });
+        err.before(longNote);
+        drawGo = () => {
+            const lt = mode === "idea" ? Pro.longTarget(text.value) : { extra: 0, words: 0, pages: 0 };
+            go.textContent = s("fill_go") + " · " + s("cost_n", (mode === "idea" ? Pro.FILL_COST.idea : Pro.FILL_COST.info) + lt.extra);
+            longNote.textContent = lt.words > Pro.FREE_WORDS ? s("long_note", lt.pages ? s("long_pages", lt.pages) : s("long_words", lt.words)) : "";
+        };
+        text.addEventListener("input", () => drawGo());
         go.addEventListener("click", async () => {
             const idea = mode === "idea";
             if (idea && !text.value.trim()) { err.textContent = s("fill_idea_empty"); return; }
@@ -688,6 +695,13 @@ async function formScreen(id) {
                 let n = applyFill(res, replace.checked);
                 if (idea) n += addSources(res.sources, replace.checked);
                 if (!n) { wait.remove(); go.disabled = false; err.textContent = s("fill_none"); return; }
+                if (res.expand) {
+                    // Long document : la suite est rédigée partie par partie, avec la progression à l'écran
+                    data.longJob = { ...res.expand, topic: text.value.trim().slice(0, 1200) };
+                    changed();
+                    wait.remove();
+                    await longWrite(body);
+                }
                 changed(); close(); rerender();
                 const todo = countTodo(data);
                 toast(todo ? s("fill_done_todo", n, todo) : s("fill_done", n), 6000);
@@ -703,6 +717,78 @@ async function formScreen(id) {
         back.addEventListener("click", (e) => { if (e.target === back) close(); });
         document.body.appendChild(back);
         text.focus();
+    }
+
+    // --- rédaction par étapes des longs documents (mémoire de 200 pages…)
+    const LONG_SMALL = /intro|conclu|resume|abstract|dedica|remerc|thanks|summary/;
+    function longParts() {
+        const parts = [];
+        for (const f of type.fields) if (f.type === "MULTILINE" && !f.id.startsWith("cv_")) {
+            parts.push({ label: tr(f.label), small: LONG_SMALL.test(f.id), get: () => String(data.values[f.id] || ""), set: (v) => { data.values[f.id] = v; } });
+        }
+        for (const g of type.groups) if (g.id !== "figures") for (const f of g.fields.filter((x) => x.type === "MULTILINE")) {
+            (data.groups[g.id] || []).forEach((it, i) => parts.push({
+                label: `${tr(g.itemLabel)} ${i + 1}${it.title ? " : " + it.title : ""} — ${tr(f.label)}`, small: false,
+                get: () => String(it[f.id] || ""), set: (v) => { it[f.id] = v; },
+            }));
+        }
+        // On n'allonge que ce que l'IA a commencé à rédiger
+        return parts.filter((p) => p.get().trim());
+    }
+    const countWords = (x) => (String(x || "").match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length;
+
+    /** Rédige la suite du long document jusqu'au nombre de mots visé. box : là où afficher la progression. */
+    async function longWrite(box) {
+        const job = data.longJob;
+        if (!job) return;
+        const bar = h("div", { class: "long-bar" }, h("span"));
+        const label = h("div", { class: "small" });
+        const panel = h("div", { class: "long-panel stack-s" }, h("div", { class: "title-m" }, s("long_title")), bar, label, h("div", { class: "small muted" }, s("long_keep_open")));
+        box.appendChild(panel);
+        const total = () => longParts().reduce((a, p) => a + countWords(p.get()), 0);
+        const show = (part) => {
+            const pct = Math.min(100, Math.round((total() / job.words) * 100));
+            bar.firstChild.style.width = pct + "%";
+            label.textContent = s("long_progress", pct) + (part ? " — " + part : "");
+        };
+        let fails = 0, rounds = 0, left = 1;
+        const pagesNow = async () => { try { return (await preview(type, data, lang)).pages.length; } catch (e) { return 0; } };
+        for (;;) {
+        while (left > 0 && total() < job.words * 0.97) {
+            const parts = longParts();
+            if (!parts.length) break;
+            const weight = parts.reduce((a, p) => a + (p.small ? 0.4 : 1), 0);
+            const goal = (p) => (job.words * (p.small ? 0.4 : 1)) / weight;
+            // la partie la plus en retard sur sa part
+            const p = parts.reduce((a, b) => (countWords(b.get()) / goal(b) < countWords(a.get()) / goal(a) ? b : a));
+            const add = Math.max(200, Math.min(2500, Math.round(goal(p) - countWords(p.get())) || 600));
+            show(p.label);
+            try {
+                const r = await Pro.expandPart(job.job, { doc: tr(type.title), topic: job.topic, label: p.label, text: p.get(), add, lang });
+                if (!String(r.text || "").trim()) break;
+                p.set(p.get().replace(/\s+$/, "") + "\n\n" + r.text.trim());
+                fails = 0;
+                changed();
+                left = r.left;
+            } catch (e) {
+                if (e.status === 410) { left = 0; break; }
+                if (++fails >= 3) { label.textContent = s("long_paused"); toast(s("long_paused"), 6000); return; }
+                await new Promise((res) => setTimeout(res, 3000));
+            }
+        }
+        // Nombre de pages demandé : on compte les vraies pages de l'aperçu et on complète s'il en manque
+        if (!job.pages || left <= 0 || rounds++ >= 4) break;
+        label.textContent = s("long_checking");
+        const n = await pagesNow();
+        if (!n || n >= job.pages * 0.97) break;
+        const perPage = total() / Math.max(1, n);
+        job.words = Math.round(total() + (job.pages - n) * perPage * 1.02);
+        data.longJob = job; changed();
+        }
+        show("");
+        delete data.longJob;
+        changed();
+        panel.remove();
     }
 
     // --- thème et police
@@ -778,6 +864,12 @@ async function formScreen(id) {
 
     function content() {
         const nodes = [];
+        if (data.longJob) {
+            const box = h("div", { class: "card stack-s long-resume" });
+            const btn = h("button", { class: "btn", onClick: async () => { btn.remove(); await longWrite(box); rerender(); } }, s("long_resume"));
+            box.append(h("div", { class: "title-m" }, s("long_title")), h("div", { class: "small muted" }, s("long_resume_sub")), btn);
+            nodes.push(box);
+        }
         nodes.push(h("button", { type: "button", class: "card fill-card", onClick: fillDialog },
             h("span", { class: "fill-ic", "aria-hidden": "true" }, "✨"),
             h("span", { class: "grow" }, h("span", { class: "title-m" }, s("fill_title")), h("span", { class: "small muted" }, s("fill_card_sub")))));

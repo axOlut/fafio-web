@@ -431,7 +431,7 @@ async function ai(env, body, req) {
     return json(res);
 }
 
-async function gemini(env, system, parts, asJson, temp = 0.4) {
+async function gemini(env, system, parts, asJson, temp = 0.4, maxTokens = 4096) {
     const model = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST",
@@ -439,7 +439,7 @@ async function gemini(env, system, parts, asJson, temp = 0.4) {
         body: JSON.stringify({
             systemInstruction: { parts: [{ text: system }] },
             contents: [{ role: "user", parts }],
-            generationConfig: { temperature: asJson ? 0.1 : temp, maxOutputTokens: 4096, ...(asJson ? { responseMimeType: "application/json" } : {}) },
+            generationConfig: { temperature: asJson ? 0.1 : temp, maxOutputTokens: maxTokens, ...(asJson ? { responseMimeType: "application/json" } : {}) },
         }),
     });
     const data = await r.json().catch(() => ({}));
@@ -469,6 +469,174 @@ function parseJsonReply(out) {
 }
 
 /** Ne garde que les champs du formulaire, en texte. */
+// ---------------------------------------------------------------- Consignes chiffrées de l'utilisateur
+// « 50 questions », « 300 mots », « 1500 caractères », « 200 pages », « 12 diapositives » : si c'est précisé, c'est obligatoire.
+
+const MAX_ITEMS = 400;
+const WORDS_PER_PAGE = 650;      // page A4 de FAFIO (mesuré sur l'aperçu réel), l'application ajuste ensuite au nombre de pages exact
+const FREE_WORDS = 6500;         // environ 10 pages comprises dans le prix du remplissage
+const WORDS_PER_CREDIT = 6500;   // ensuite 1 crédit par tranche d'environ 10 pages
+const NUM_RE = "(\\d{1,3}(?:[ .\\u00a0\\u202f]\\d{3})+|\\d+)";
+const plain = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+const toInt = (x) => parseInt(String(x).replace(/[ .  ]/g, ""), 10) || 0;
+const ITEM_WORDS = "questions?|diapositives?|slides?|chapitres?|chapters?|parties?|sections?|lignes?|rows?|points?|elements?|items?|exercices?|exercises?|etapes?|steps?|taches?|tasks?|criteres?|criteria|experiences?|competences?|skills?|idees?|ideas?|entrees?|entries|activites?|activities|objectifs?|objectives?|hypotheses?|recommandations?|recommendations?|annexes?|figures?|tableaux?|tables?";
+
+function targetsOf(text) {
+    const t = plain(text);
+    const one = (unit) => { const m = new RegExp(NUM_RE + "\\s*(?:de\\s+|d')?(?:" + unit + ")\\b").exec(t); return m ? toInt(m[1]) : 0; };
+    const items = [];
+    const re = new RegExp(NUM_RE + "\\s+(?:de\\s+|d')?(?:\\w+\\s+)?(" + ITEM_WORDS + ")\\b", "g");
+    let m;
+    while ((m = re.exec(t))) { const n = toInt(m[1]); if (n > 0 && n <= MAX_ITEMS) items.push({ n, word: m[2] }); }
+    const pages = one("pages?");
+    let words = one("mots|words|كلمة");
+    if (!words && pages) words = pages * WORDS_PER_PAGE;
+    return { items, words: Math.min(words, 300000), chars: one("caracteres|characters|signes|حرف"), pages };
+}
+const hasTargets = (tg) => !!(tg && (tg.items.length || tg.words || tg.chars));
+
+/** Rattache « 50 questions » au groupe du formulaire qui correspond (Questions, Diapositives, Chapitres…). */
+function groupTargets(tg, schema) {
+    const groups = (schema.groups || []).filter((g) => g.id !== "figures");
+    const out = {};
+    for (const { n, word } of tg.items) {
+        const stem = plain(word).slice(0, 5);
+        let g = groups.find((x) => plain(x.id).startsWith(stem) || plain(x.label).split(/\W+/).some((w) => w.startsWith(stem)));
+        if (!g && groups.length === 1 && /^(point|eleme|item|entre|ligne|row)/.test(stem)) g = groups[0];
+        if (g && !out[g.id]) out[g.id] = n;
+    }
+    return out;
+}
+
+function targetsRule(tg, counts, schema) {
+    if (!hasTargets(tg)) return "";
+    const lines = [];
+    for (const [gid, n] of Object.entries(counts)) {
+        const g = schema.groups.find((x) => x.id === gid);
+        lines.push(`- le groupe « ${g.label} » (${gid}) doit contenir EXACTEMENT ${n} éléments, ni plus ni moins ;`);
+    }
+    if (tg.pages) lines.push(`- le document doit faire ${tg.pages} pages, soit environ ${tg.words} mots de texte au total ;`);
+    else if (tg.words) lines.push(`- le texte doit faire environ ${tg.words} mots au total (à 5 % près) ;`);
+    if (tg.chars) lines.push(`- le texte ne doit pas dépasser ${tg.chars} caractères au total (espaces compris) ;`);
+    return "CONSIGNES CHIFFRÉES DE L'UTILISATEUR — OBLIGATOIRES, elles passent avant toute autre indication de longueur :\n" + lines.join("\n") + "\n";
+}
+
+const wordCount = (x) => (String(x || "").match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length;
+function totals(out) {
+    let words = 0, chars = 0;
+    const add = (v) => { words += wordCount(v); chars += String(v || "").length; };
+    Object.values(out.values || {}).forEach(add);
+    Object.values(out.groups || {}).forEach((list) => list.forEach((it) => Object.values(it).forEach(add)));
+    return { words, chars };
+}
+
+/** Champs de texte long à allonger ou raccourcir : [{ label, get, set }], du plus long au plus court. */
+function longFields(out, schema) {
+    const res = [];
+    for (const f of schema.fields || []) if ((f.type === "MULTILINE") && out.values[f.id]) {
+        res.push({ label: f.label, get: () => out.values[f.id], set: (v) => { out.values[f.id] = v; } });
+    }
+    for (const g of schema.groups || []) for (const f of (g.fields || []).filter((x) => x.type === "MULTILINE")) {
+        (out.groups[g.id] || []).forEach((it, i) => {
+            if (it[f.id]) res.push({ label: `${g.label} ${i + 1} — ${f.label}`, get: () => it[f.id], set: (v) => { it[f.id] = v; } });
+        });
+    }
+    return res.sort((a, b) => wordCount(b.get()) - wordCount(a.get()));
+}
+
+/** Un appel à l'IA (Gemini, sinon l'IA intégrée de Cloudflare). */
+async function llm(env, system, user, asJson, maxTokens = 8192, temp = 0.5) {
+    if (env.GEMINI_KEY) return await gemini(env, system, [{ text: user }], asJson, temp, maxTokens);
+    const model = env.AI_MODEL || "@cf/mistralai/mistral-small-3.1-24b-instruct";
+    const input = { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens: Math.min(maxTokens, 8000), temperature: temp };
+    let res;
+    try { res = await env.AI.run(model, asJson ? { ...input, response_format: { type: "json_object" } } : input); }
+    catch (e) { res = await env.AI.run(model, input); }
+    const r = res && res.response;
+    return r && typeof r === "object" ? r : String(r || "").trim();
+}
+
+/** Complète un groupe jusqu'au nombre demandé (par paquets de 25), puis coupe ce qui dépasse. */
+async function completeGroup(env, context, g, items, need, lang) {
+    const first = (it) => String(Object.values(it)[0] || "").replace(/\s+/g, " ").slice(0, 140);
+    for (let round = 0; items.length < need && round < 10; round++) {
+        const k = Math.min(need - items.length, 25);
+        const done = items.map((it, i) => `${i + 1}. ${first(it)}`).join("\n").slice(-7000);
+        const system = "Tu complètes un document. Réponds UNIQUEMENT avec un objet JSON {\"items\":[...]} sans texte autour. " + RULES + ` Écris en ${lang}.`;
+        const user = `${context}\n\nLe groupe « ${g.label} » contient déjà ${items.length} éléments :\n${done}\n\n`
+            + `Écris UNIQUEMENT les ${k} éléments suivants (numéros ${items.length + 1} à ${items.length + k}), nouveaux et différents des précédents, dans la même logique. `
+            + `Chaque élément est un objet {identifiant_du_champ: valeur} avec ces champs : ${JSON.stringify(g.fields)}.`;
+        const parsed = parseJsonReply(await llm(env, system, user, true, 16000, 0.6));
+        const list = parsed && Array.isArray(parsed.items) ? parsed.items : [];
+        const clean = cleanFill({ groups: { [g.id]: list } }, { fields: [], groups: [g] }).groups[g.id] || [];
+        if (!clean.length) break;
+        items.push(...clean);
+    }
+    return items.slice(0, need);
+}
+
+/** Allonge (suite du texte) ou raccourcit un champ pour approcher un nombre de mots. */
+async function resize(env, context, label, text, targetWords, lang) {
+    const cur = wordCount(text);
+    if (targetWords > cur) {
+        const add = Math.min(targetWords - cur, 2500);
+        const system = "Tu continues un document. " + RULES + ` Écris en ${lang}. Réponds uniquement avec la suite du texte.`;
+        const user = `${context}\n\nPartie : ${label}\nTexte actuel :\n${String(text).slice(-6000)}\n\n`
+            + `Écris la SUITE de cette partie, environ ${add} mots, sans répéter ce qui précède, en approfondissant (exemples, explications, sous-parties « # Titre » si utile).`;
+        const more = String(await llm(env, system, user, false, Math.ceil(add * 2.2) + 400, 0.6) || "").trim();
+        return more ? text.replace(/\s+$/, "") + "\n\n" + more : text;
+    }
+    const system = "Tu raccourcis un texte. " + RULES + ` Écris en ${lang}. Réponds uniquement avec le texte raccourci.`;
+    const user = `Raccourcis ce texte à environ ${Math.max(20, targetWords)} mots en gardant les idées essentielles, la structure et la langue :\n\n${text}`;
+    const out = String(await llm(env, system, user, false, 8192, 0.3) || "").trim();
+    return out || text;
+}
+
+/** Fait respecter les nombres demandés : éléments des groupes, puis mots ou caractères. Renvoie { expand } si le reste doit être rédigé par étapes. */
+async function enforceTargets(env, out, schema, tg, counts, context, lang) {
+    for (const [gid, need] of Object.entries(counts)) {
+        const g = schema.groups.find((x) => x.id === gid);
+        const items = out.groups[gid] || [];
+        out.groups[gid] = items.length < need ? await completeGroup(env, context, g, items, need, lang) : items.slice(0, need);
+    }
+    let goal = tg.words;
+    if (tg.chars) {
+        const words = Math.round(tg.chars / 6.2);
+        goal = goal ? Math.min(goal, words) : words;
+    }
+    if (!goal) return {};
+    // Gros documents : la suite est rédigée par étapes depuis l'application (une partie à la fois, avec la progression à l'écran).
+    let { words } = totals(out);
+    if (words < goal * 0.9 && (goal > 6000 || tg.pages)) return { expand: goal };
+    for (let pass = 0; pass < 6; pass++) {
+        words = totals(out).words;
+        const chars = totals(out).chars;
+        const tooLong = tg.chars ? chars > tg.chars : words > goal * 1.1;
+        const tooShort = words < goal * 0.9 && (!tg.chars || chars < tg.chars * 0.85);
+        if (!tooLong && !tooShort) break;
+        const fields = longFields(out, schema);
+        if (!fields.length) break;
+        const f = fields[pass % Math.min(fields.length, 3)];
+        const share = wordCount(f.get()) / Math.max(1, words);
+        const target = Math.max(15, Math.round(wordCount(f.get()) + (goal - words) * (tooLong ? Math.max(share, 0.5) : 1)));
+        f.set(await resize(env, context, f.label, f.get(), tooLong ? Math.min(target, wordCount(f.get()) - 5) : target, lang));
+    }
+    if (tg.chars) {
+        // Dernier filet : on ne dépasse jamais le nombre de caractères demandé
+        let over = totals(out).chars - tg.chars;
+        for (const f of longFields(out, schema)) {
+            if (over <= 0) break;
+            const v = f.get();
+            const keep = Math.max(0, v.length - over);
+            const cut = v.slice(0, keep).replace(/\s+\S*$/, "").replace(/[,;:\s]+$/, "");
+            const end = /[.!?…]$/.test(cut) ? cut : cut.replace(/[^.!?…]*$/, "") || cut;
+            over -= v.length - end.length;
+            f.set(end);
+        }
+    }
+    return {};
+}
+
 function cleanFill(raw, schema) {
     const str = (v) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter((x) => x).join("\n") : v == null ? "" : typeof v === "object" ? "" : String(v).trim());
     const values = {}, groups = {};
@@ -479,7 +647,7 @@ function cleanFill(raw, schema) {
         const list = ((raw && raw.groups) || {})[g.id];
         if (!Array.isArray(list)) continue;
         const items = [];
-        for (const it of list.slice(0, 30)) {
+        for (const it of list.slice(0, MAX_ITEMS)) {
             if (!it || typeof it !== "object") continue;
             const o = {};
             for (const [k, v] of Object.entries(it)) if (ids.has(k) && str(v)) o[k] = str(v);
@@ -499,13 +667,16 @@ async function fill(env, body, req) {
     if (!env.GEMINI_KEY && !env.AI) return fail("assistant pas encore activé", 503);
     const key = walletKey(body);
     if (!key) return fail("portefeuille invalide");
-    const fillCost = body.mode === "idea" ? FILL_COST.idea : FILL_COST.info;
+    // Longs documents (au-delà d'environ 10 pages) : 1 crédit de plus par tranche d'environ 10 pages
+    const tg = body.mode === "idea" ? targetsOf(text) : null;
+    const extra = tg && tg.words > FREE_WORDS ? Math.ceil((tg.words - FREE_WORDS) / WORDS_PER_CREDIT) : 0;
+    const fillCost = (body.mode === "idea" ? FILL_COST.idea : FILL_COST.info) + extra;
     let w = await getWallet(env, key);
     if (w.credits < fillCost) return json({ error: "crédits insuffisants", need: fillCost, ...view(w) }, 402);
     const used = await takeQuota(env, body, req);
     if (used === null) return fail("trop de demandes aujourd'hui, reviens demain", 429);
     try {
-        const out = await fillRun(env, body, schema, text, files);
+        const out = await fillRun(env, body, schema, text, files, tg);
         if (out instanceof Response) return out;
         w = await getWallet(env, key);
         w.credits -= fillCost;
@@ -517,7 +688,7 @@ async function fill(env, body, req) {
 }
 
 /** Le travail de l'IA : renvoie { values, groups, sources } ou une réponse d'erreur. Aucun crédit n'est pris en cas d'échec. */
-async function fillRun(env, body, schema, text, files) {
+async function fillRun(env, body, schema, text, files, tg = null) {
     // Fichiers : images à part, documents (PDF, Word) convertis en texte
     const images = [], docs = [];
     for (const f of files) {
@@ -551,7 +722,7 @@ async function fillRun(env, body, schema, text, files) {
             + "Corrige l'orthographe et la grammaire sans changer le sens. Garde l'ordre de la source. ";
     } else {
         const level = LEVELS[body.level] || LEVELS.lycee;
-        const size = SIZES[body.length] || SIZES.moyen;
+        const size = hasTargets(tg) ? "celle des consignes chiffrées de l'utilisateur (voir plus bas)" : SIZES[body.length] || SIZES.moyen;
         system = "Tu es un rédacteur expert. À partir de l'idée donnée, tu rédiges le contenu complet d'un document en remplissant les champs du formulaire. " + common
             + `Public : ${level}. Longueur : ${size}. `
             + "Rédige un contenu exact, structuré et clair : un titre précis, une introduction, des parties qui se suivent logiquement, une conclusion. "
@@ -570,6 +741,8 @@ async function fillRun(env, body, schema, text, files) {
             if (wikiText) system += "Appuie-toi en priorité sur les extraits de Wikipédia fournis pour les faits. ";
         }
     }
+    const counts = hasTargets(tg) ? groupTargets(tg, schema) : {};
+    if (hasTargets(tg)) system += " " + targetsRule(tg, counts, schema);
     system += "Formulaire (identifiants, libellés et types) : " + JSON.stringify(schema);
     const intro = idea ? "Idée du document :\n" + (text || "(voir les fichiers joints)") : (text ? "Informations fournies :\n" + text : "Lis les fichiers joints.");
 
@@ -579,7 +752,7 @@ async function fillRun(env, body, schema, text, files) {
         const parts = [{ text: intro + (wikiText ? "\n\nExtraits de Wikipédia :\n" + wikiText : "") }];
         for (const im of images) parts.push({ inline_data: { mime_type: im.mime, data: im.b64 } });
         for (const d of docs) parts.push({ inline_data: { mime_type: d.mime, data: d.b64 } });
-        reply = await gemini(env, system, parts, true);
+        reply = await gemini(env, system, parts, true, 0.4, idea ? 32000 : 8192);
     } else {
         let extra = "";
         if (docs.length) {
@@ -602,7 +775,41 @@ async function fillRun(env, body, schema, text, files) {
     }
     const parsed = parseJsonReply(reply);
     if (!parsed) return fail("réponse de l'IA illisible, réessaie", 502);
-    return { ...cleanFill(parsed, schema), sources };
+    const out = cleanFill(parsed, schema);
+    if (!hasTargets(tg)) return { ...out, sources };
+    const context = `Document : ${schema.document || ""}\nIdée de l'utilisateur : ${text.slice(0, 1500)}`;
+    const r = await enforceTargets(env, out, schema, tg, counts, context, lang);
+    if (!r.expand) return { ...out, sources };
+    // La suite sera rédigée partie par partie depuis l'application, déjà payée avec ce remplissage
+    const job = crypto.randomUUID();
+    const missing = Math.max(0, r.expand - totals(out).words);
+    await env.FAFIO.put("job:" + job, JSON.stringify({ w: walletKey(body), left: Math.ceil(missing / 1000) + 25 }), { expirationTtl: 60 * 60 * 24 });
+    return { ...out, sources, expand: { job, words: r.expand, pages: tg.pages || 0 } };
+}
+
+/** Rédaction par étapes d'un long document : écrit la suite d'une partie (déjà payée par le remplissage). */
+async function expandPart(env, body) {
+    const key = walletKey(body);
+    const id = String(body.job || "");
+    if (!key || !/^[0-9a-f-]{36}$/.test(id)) return fail("rédaction inconnue");
+    const raw = await env.FAFIO.get("job:" + id);
+    const job = raw ? JSON.parse(raw) : null;
+    if (!job || job.w !== key) return fail("rédaction terminée ou expirée", 410);
+    if (job.left <= 0) return fail("rédaction terminée", 410);
+    job.left -= 1;
+    await env.FAFIO.put("job:" + id, JSON.stringify(job), { expirationTtl: 60 * 60 * 24 });
+    const lang = LANG_NAME[body.lang] || "français";
+    const text = String(body.text || "").slice(0, 200000);
+    const add = Math.max(100, Math.min(2500, parseInt(body.add, 10) || 800));
+    const context = `Document : ${String(body.doc || "").slice(0, 160)}\nSujet : ${String(body.topic || "").slice(0, 1200)}`;
+    try {
+        const out = await resize(env, context, String(body.label || "").slice(0, 200), text, wordCount(text) + add, lang);
+        return json({ text: out.slice(text.replace(/\s+$/, "").length).replace(/^\s+/, ""), left: job.left });
+    } catch (e) {
+        job.left += 1;
+        await env.FAFIO.put("job:" + id, JSON.stringify(job), { expirationTtl: 60 * 60 * 24 });
+        return fail(String(e.message || e), 502);
+    }
 }
 
 // ---------------------------------------------------------------- Rédaction à partir d'une idée
@@ -750,7 +957,7 @@ export default {
         const url = new URL(req.url);
         if (req.method === "OPTIONS") return json({});
         try {
-            if (url.pathname === "/api/health") return json({ ok: true, ai: !!(env.GEMINI_KEY || env.AI), pay: !!(env.FAPSHI_USER && env.FAPSHI_KEY), test: env.TEST_CREDITS === "1", packs: PACKS, creditPrice: CREDIT_PRICE, customMin: CUSTOM_MIN, customMax: CUSTOM_MAX });
+            if (url.pathname === "/api/health") return json({ ok: true, ai: !!(env.GEMINI_KEY || env.AI), pay: !!(env.FAPSHI_USER && env.FAPSHI_KEY), test: env.TEST_CREDITS === "1", packs: PACKS, creditPrice: CREDIT_PRICE, wordsPerPage: WORDS_PER_PAGE, freeWords: FREE_WORDS, wordsPerCredit: WORDS_PER_CREDIT, customMin: CUSTOM_MIN, customMax: CUSTOM_MAX });
             if (url.pathname === "/api/pay/status" && req.method === "GET") return await payStatus(env, url);
             if (req.method !== "POST") return fail("introuvable", 404);
             const body = await req.json().catch(() => ({}));
@@ -764,6 +971,7 @@ export default {
                 case "/api/redeem": return await redeem(env, body);
                 case "/api/ai": return await ai(env, body, req);
                 case "/api/fill": return await fill(env, body, req);
+                case "/api/expand": return await expandPart(env, body);
                 case "/api/pay/init": return await payInit(env, body);
                 case "/api/pay/webhook": return await payWebhook(env, body);
                 case "/api/admin/codes": return await adminCodes(env, req, body);
