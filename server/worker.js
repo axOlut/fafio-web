@@ -2,7 +2,7 @@
 // paiement Mobile Money (Fapshi), assistant IA.
 // IA : Workers AI de Cloudflare (liaison « AI », sans clé) ou, si un secret GEMINI_KEY est ajouté, Gemini.
 // Aucun secret dans ce fichier : les clés sont des « secrets » du Worker (GEMINI_KEY, FAPSHI_USER, FAPSHI_KEY, ADMIN_TOKEN).
-// Stockage : un espace KV lié sous le nom FAFIO.
+// Stockage : un espace KV lié sous le nom FAFIO ; la sauvegarde en ligne des documents utilise une base D1 liée sous le nom DB.
 
 // 1 crédit = 25 F ; bonus sur les gros packs. Les montants en francs n'apparaissent qu'au moment de l'achat.
 const PACKS = {
@@ -657,6 +657,159 @@ async function wikipedia(env, idea, lang) {
     return { text: text.trim(), sources };
 }
 
+// ---------------------------------------------------------------- Sauvegarde en ligne (base D1 « DB »)
+// Un accès = identifiant choisi (unique) + code secret (gardé haché). Il est relié au portefeuille de crédits :
+// se connecter sur un autre appareil rend les crédits ET les documents. Les documents sont ensuite lus et écrits
+// avec la clé du portefeuille (secrète, aléatoire), seulement si un accès existe pour ce portefeuille.
+
+const HANDLE_RE = /^[a-z0-9][a-z0-9._-]{2,23}$/;
+const MAX_DOC = 1_500_000, MAX_IMG = 900_000, MAX_DOCS = 300, MAX_PUSH = 6_000_000;
+let schemaReady = false;
+
+async function cloudDb(env) {
+    if (!env.DB) return null;
+    if (!schemaReady) {
+        await env.DB.batch([
+            env.DB.prepare("CREATE TABLE IF NOT EXISTS accounts (handle TEXT PRIMARY KEY, wallet TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, fails INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)"),
+            env.DB.prepare("CREATE INDEX IF NOT EXISTS accounts_wallet ON accounts (wallet)"),
+            env.DB.prepare("CREATE TABLE IF NOT EXISTS docs (wallet TEXT NOT NULL, id TEXT NOT NULL, updated INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, PRIMARY KEY (wallet, id))"),
+            env.DB.prepare("CREATE TABLE IF NOT EXISTS images (wallet TEXT NOT NULL, ref TEXT NOT NULL, w INTEGER, h INTEGER, data TEXT NOT NULL, PRIMARY KEY (wallet, ref))"),
+        ]);
+        schemaReady = true;
+    }
+    return env.DB;
+}
+
+const cleanHandle = (h) => String(h || "").trim().toLowerCase().replace(/^@/, "");
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** Code secret haché (PBKDF2-SHA256 salé) : il n'est jamais gardé en clair. */
+async function hashSecret(secret, salt) {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(String(secret)), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: 5000 }, key, 256);
+    return hex(bits);
+}
+
+function sameHash(a, b) {
+    if (a.length !== b.length) return false;
+    let d = 0;
+    for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return d === 0;
+}
+
+/** Crée l'accès (identifiant + code secret) du portefeuille de l'appareil. */
+async function cloudCreate(env, body) {
+    const DB = await cloudDb(env);
+    if (!DB) return fail("sauvegarde en ligne pas encore activée", 503);
+    const key = walletKey(body);
+    if (!key) return fail("portefeuille invalide");
+    const handle = cleanHandle(body.handle), secret = String(body.secret || "");
+    if (!HANDLE_RE.test(handle)) return fail("identifiant invalide : 3 à 24 caractères, lettres, chiffres, point, tiret");
+    if (secret.length < 6 || secret.length > 64) return fail("le code secret doit avoir au moins 6 caractères");
+    if (await DB.prepare("SELECT 1 FROM accounts WHERE wallet = ?").bind(key).first()) return fail("cet appareil a déjà un accès");
+    if (await DB.prepare("SELECT 1 FROM accounts WHERE handle = ?").bind(handle).first()) return fail("cet identifiant est déjà pris", 409);
+    await getWallet(env, key);
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+    await DB.prepare("INSERT INTO accounts (handle, wallet, salt, hash, created) VALUES (?, ?, ?, ?, ?)").bind(handle, key, salt, await hashSecret(secret, salt), Date.now()).run();
+    return json({ handle });
+}
+
+/** Connexion sur un autre appareil : renvoie la clé du portefeuille ; les crédits de l'appareil le rejoignent. */
+async function cloudLogin(env, body) {
+    const DB = await cloudDb(env);
+    if (!DB) return fail("sauvegarde en ligne pas encore activée", 503);
+    const handle = cleanHandle(body.handle);
+    const a = HANDLE_RE.test(handle) ? await DB.prepare("SELECT * FROM accounts WHERE handle = ?").bind(handle).first() : null;
+    if (!a) return fail("identifiant ou code secret incorrect", 401);
+    const now = Date.now();
+    if (a.locked > now) return fail(`trop d'essais : réessaie dans ${Math.ceil((a.locked - now) / 60000)} min`, 429);
+    if (!sameHash(await hashSecret(String(body.secret || ""), a.salt), a.hash)) {
+        const fails = a.fails + 1;
+        await DB.prepare("UPDATE accounts SET fails = ?, locked = ? WHERE handle = ?").bind(fails >= 5 ? 0 : fails, fails >= 5 ? now + 15 * 60000 : 0, handle).run();
+        return fail("identifiant ou code secret incorrect", 401);
+    }
+    if (a.fails || a.locked) await DB.prepare("UPDATE accounts SET fails = 0, locked = 0 WHERE handle = ?").bind(handle).run();
+    return await restore(env, { device: body.device, code: a.wallet });
+}
+
+/** Accès actif pour ce portefeuille ? (sinon rien n'est sauvegardé en ligne) */
+async function cloudOwner(env, body) {
+    const DB = await cloudDb(env);
+    if (!DB) return [null, fail("sauvegarde en ligne pas encore activée", 503)];
+    const key = walletKey(body);
+    if (!key) return [null, fail("portefeuille invalide")];
+    const a = await DB.prepare("SELECT handle FROM accounts WHERE wallet = ?").bind(key).first();
+    if (!a) return [null, fail("aucun accès de sauvegarde pour cet appareil", 403)];
+    return [{ DB, key, handle: a.handle }, null];
+}
+
+/** État : identifiant et liste des documents et images sauvegardés. */
+async function cloudList(env, body) {
+    const [o, err] = await cloudOwner(env, body);
+    if (err) return err;
+    const docs = await o.DB.prepare("SELECT id, updated, deleted FROM docs WHERE wallet = ?").bind(o.key).all();
+    const imgs = await o.DB.prepare("SELECT ref FROM images WHERE wallet = ?").bind(o.key).all();
+    return json({ handle: o.handle, docs: docs.results || [], images: (imgs.results || []).map((r) => r.ref) });
+}
+
+/** Envoi : documents modifiés ou supprimés, et images qui manquent encore. */
+async function cloudPush(env, body) {
+    const [o, err] = await cloudOwner(env, body);
+    if (err) return err;
+    const docs = Array.isArray(body.docs) ? body.docs : [], imgs = Array.isArray(body.images) ? body.images : [];
+    let total = 0;
+    const stmts = [];
+    for (const d of docs) {
+        const id = String(d.id || "").slice(0, 40), data = d.deleted ? "" : String(d.data || "");
+        if (!id || data.length > MAX_DOC) continue;
+        total += data.length;
+        stmts.push(o.DB.prepare("INSERT INTO docs (wallet, id, updated, deleted, data) VALUES (?, ?, ?, ?, ?) ON CONFLICT (wallet, id) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted, data = excluded.data WHERE excluded.updated >= docs.updated")
+            .bind(o.key, id, Number(d.updated) || Date.now(), d.deleted ? 1 : 0, data));
+    }
+    for (const im of imgs) {
+        const ref = String(im.ref || "").slice(0, 40), data = String(im.data || "");
+        if (!/^img_[a-z0-9]+$/.test(ref) || !data || data.length > MAX_IMG) continue;
+        total += data.length;
+        stmts.push(o.DB.prepare("INSERT OR REPLACE INTO images (wallet, ref, w, h, data) VALUES (?, ?, ?, ?, ?)").bind(o.key, ref, Number(im.w) || 0, Number(im.h) || 0, data));
+    }
+    if (total > MAX_PUSH) return fail("envoi trop gros", 413);
+    const count = await o.DB.prepare("SELECT COUNT(*) AS n FROM docs WHERE wallet = ? AND deleted = 0").bind(o.key).first();
+    if ((count ? count.n : 0) + docs.filter((d) => !d.deleted).length > MAX_DOCS + 50) return fail(`limite de ${MAX_DOCS} documents sauvegardés atteinte`, 413);
+    if (stmts.length) await o.DB.batch(stmts);
+    return json({ ok: true, saved: stmts.length });
+}
+
+/** Récupération : les documents et images demandés. */
+async function cloudPull(env, body) {
+    const [o, err] = await cloudOwner(env, body);
+    if (err) return err;
+    const ids = (Array.isArray(body.ids) ? body.ids : []).slice(0, 50).map(String);
+    const refs = (Array.isArray(body.refs) ? body.refs : []).slice(0, 12).map(String);
+    const docs = [], images = [];
+    for (const id of ids) {
+        const r = await o.DB.prepare("SELECT id, updated, deleted, data FROM docs WHERE wallet = ? AND id = ?").bind(o.key, id).first();
+        if (r) docs.push(r);
+    }
+    for (const ref of refs) {
+        const r = await o.DB.prepare("SELECT ref, w, h, data FROM images WHERE wallet = ? AND ref = ?").bind(o.key, ref).first();
+        if (r) images.push(r);
+    }
+    return json({ docs, images });
+}
+
+/** Changer le code secret (il faut connaître l'ancien). */
+async function cloudSecret(env, body) {
+    const [o, err] = await cloudOwner(env, body);
+    if (err) return err;
+    const a = await o.DB.prepare("SELECT * FROM accounts WHERE handle = ?").bind(o.handle).first();
+    if (!sameHash(await hashSecret(String(body.secret || ""), a.salt), a.hash)) return fail("code secret actuel incorrect", 401);
+    const next = String(body.next || "");
+    if (next.length < 6 || next.length > 64) return fail("le code secret doit avoir au moins 6 caractères");
+    const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+    await o.DB.prepare("UPDATE accounts SET salt = ?, hash = ? WHERE handle = ?").bind(salt, await hashSecret(next, salt), o.handle).run();
+    return json({ ok: true });
+}
+
 // ---------------------------------------------------------------- Routage
 
 export default {
@@ -664,7 +817,7 @@ export default {
         const url = new URL(req.url);
         if (req.method === "OPTIONS") return json({});
         try {
-            if (url.pathname === "/api/health") return json({ ok: true, ai: !!(env.GEMINI_KEY || env.AI), pay: !!(env.FAPSHI_USER && env.FAPSHI_KEY), test: env.TEST_CREDITS === "1", packs: PACKS, creditPrice: CREDIT_PRICE, customMin: CUSTOM_MIN, customMax: CUSTOM_MAX });
+            if (url.pathname === "/api/health") return json({ ok: true, ai: !!(env.GEMINI_KEY || env.AI), pay: !!(env.FAPSHI_USER && env.FAPSHI_KEY), test: env.TEST_CREDITS === "1", cloud: !!env.DB, packs: PACKS, creditPrice: CREDIT_PRICE, customMin: CUSTOM_MIN, customMax: CUSTOM_MAX });
             if (url.pathname === "/api/pay/status" && req.method === "GET") return await payStatus(env, url);
             if (req.method !== "POST") return fail("introuvable", 404);
             const body = await req.json().catch(() => ({}));
@@ -681,6 +834,12 @@ export default {
                 case "/api/pay/init": return await payInit(env, body);
                 case "/api/pay/webhook": return await payWebhook(env, body);
                 case "/api/admin/codes": return await adminCodes(env, req, body);
+                case "/api/cloud/create": return await cloudCreate(env, body);
+                case "/api/cloud/login": return await cloudLogin(env, body);
+                case "/api/cloud/list": return await cloudList(env, body);
+                case "/api/cloud/push": return await cloudPush(env, body);
+                case "/api/cloud/pull": return await cloudPull(env, body);
+                case "/api/cloud/secret": return await cloudSecret(env, body);
                 default: return fail("introuvable", 404);
             }
         } catch (e) {

@@ -7,6 +7,7 @@ import { richTools, aiButton } from "./ui/rich.js";
 import { checkDoc } from "./forms/check.js";
 import { themeRow, colorRow, sizeRow, tableRow } from "./ui/style.js";
 import * as Pro from "./data/pro.js";
+import * as Sync from "./data/sync.js";
 import { blank, isVisible, imgKey, capKey, Form } from "./forms/model.js";
 import { example } from "./forms/examples.js";
 import { THEMES, FONTS, themeOf, themeFor } from "./forms/themes.js";
@@ -1084,6 +1085,70 @@ function creditsDialog(need, have) {
     });
 }
 
+/** Sauvegarde en ligne : identifiant + code secret ; documents et crédits retrouvés sur n'importe quel appareil. */
+function cloudCard() {
+    const box = h("div", { class: "card stack-s", id: "cloud-card" });
+    const ago = (t) => {
+        if (!t) return s("cloud_never");
+        const m = Math.round((Date.now() - t) / 60000);
+        return m < 1 ? s("cloud_now") : m < 60 ? s("cloud_min", m) : s("cloud_hours", Math.round(m / 60));
+    };
+    const draw = (mode = "") => {
+        const hd = Sync.handle();
+        if (hd) {
+            const st = Sync.status();
+            box.replaceChildren(
+                h("div", { class: "title-m" }, s("cloud_title")),
+                h("div", { class: "small" }, s("cloud_on", "@" + hd)),
+                h("div", { class: "small muted" }, st === "busy" ? s("cloud_busy") : st === "error" ? s("cloud_error") : s("cloud_last", ago(Sync.lastSync()))),
+                h("button", { class: "btn", style: { width: "100%" }, onClick: async () => {
+                    try { const n = await Sync.sync(); toast(n ? s("cloud_pulled", n) : s("cloud_saved")); } catch (e) { toast(s("pro_code_error", e.message)); }
+                    draw();
+                } }, s("cloud_now_btn")),
+                mode === "secret" ? secretForm() : h("button", { class: "btn ghost", style: { width: "100%" }, onClick: () => draw("secret") }, s("cloud_change")),
+                h("button", { class: "btn ghost", style: { width: "100%" }, onClick: () => { Sync.logout(); draw(); toast(s("cloud_off_done")); } }, s("cloud_off")));
+            return;
+        }
+        const handleIn = h("input", { class: "input", placeholder: s("cloud_handle_ph"), autocapitalize: "none", autocomplete: "username", spellcheck: "false", maxlength: "24" });
+        const secretIn = h("input", { class: "input", type: "password", placeholder: s("cloud_secret_ph"), autocomplete: mode === "login" ? "current-password" : "new-password", maxlength: "64" });
+        const confirmIn = h("input", { class: "input", type: "password", placeholder: s("cloud_confirm_ph"), autocomplete: "new-password", maxlength: "64" });
+        handleIn.addEventListener("input", () => { const v = handleIn.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""); if (v !== handleIn.value) handleIn.value = v; });
+        const go = async () => {
+            if (!Pro.online()) { toast(s("pro_offline")); return; }
+            if (handleIn.value.length < 3) { toast(s("cloud_handle_short")); return; }
+            if (secretIn.value.length < 6) { toast(s("cloud_secret_short")); return; }
+            if (mode === "create" && secretIn.value !== confirmIn.value) { toast(s("cloud_mismatch")); return; }
+            try {
+                if (mode === "create") { await Sync.create(handleIn.value, secretIn.value); toast(s("cloud_created", "@" + Sync.handle())); }
+                else { const n = await Sync.login(handleIn.value, secretIn.value); toast(s("cloud_back", n)); }
+                draw();
+            } catch (e) { toast(s("pro_code_error", e.message)); }
+        };
+        box.replaceChildren(
+            h("div", { class: "title-m" }, s("cloud_title")),
+            h("div", { class: "small muted" }, s("cloud_explain")),
+            mode ? h("div", { class: "stack-s" }, handleIn, secretIn, mode === "create" ? confirmIn : null,
+                mode === "create" ? h("div", { class: "small muted" }, s("cloud_keep")) : null,
+                h("button", { class: "btn", style: { width: "100%" }, onClick: go }, s(mode === "create" ? "cloud_create_btn" : "cloud_login_btn")),
+                h("button", { class: "btn ghost", style: { width: "100%" }, onClick: () => draw() }, s("cancel")))
+                : h("div", { class: "stack-s" },
+                    h("button", { class: "btn", style: { width: "100%" }, onClick: () => draw("create") }, s("cloud_create")),
+                    h("button", { class: "btn soft", style: { width: "100%" }, onClick: () => draw("login") }, s("cloud_login"))));
+    };
+    const secretForm = () => {
+        const cur = h("input", { class: "input", type: "password", placeholder: s("cloud_current_ph"), autocomplete: "current-password" });
+        const next = h("input", { class: "input", type: "password", placeholder: s("cloud_secret_ph"), autocomplete: "new-password" });
+        return h("div", { class: "stack-s" }, cur, next,
+            h("button", { class: "btn soft", style: { width: "100%" }, onClick: async () => {
+                if (next.value.length < 6) { toast(s("cloud_secret_short")); return; }
+                try { await Sync.changeSecret(cur.value, next.value); toast(s("cloud_secret_ok")); draw(); } catch (e) { toast(s("pro_code_error", e.message)); }
+            } }, s("cloud_change")));
+    };
+    Sync.onStatus(() => { if (document.body.contains(box) && !box.querySelector("input")) draw(); });
+    draw();
+    return box;
+}
+
 /** Paramètres : solde, recharge, achat, parrainage, sauvegarde. */
 function creditsCard() {
     const box = h("div", { class: "stack" });
@@ -1177,6 +1242,7 @@ function settings() {
             row("palette", s("theme"), themes.find((x) => x[0] === curT)[1], () => choiceDialog(s("theme"), themes, curT, (v) => { Settings.set("theme", v); applyPrefs(); settings(); }))),
         h("div", { class: "section-label" }, s("pro_section")),
         creditsCard(),
+        cloudCard(),
         isStandalone() ? null : h("div", { class: "section-label" }, s("install_app")),
         isStandalone() ? null : h("div", { class: "card" }, h("div", { class: "muted small", style: { marginBottom: "10px" } }, s("install_hint")), installButton()),
         h("div", { class: "section-label" }, s("section_help")),
@@ -1264,6 +1330,8 @@ applyPrefs();
 route();
 // Portefeuille de crédits (créé à la première ouverture, avec les crédits de bienvenue)
 if (Pro.online()) Pro.refresh().then(() => { if ((location.hash || "#/home").match(/home|^#?$/)) route(); }).catch(() => {});
+// Sauvegarde en ligne : récupère ce qui a changé sur un autre appareil, envoie ce qui a changé ici
+if (Sync.handle()) Sync.sync().then((n) => { if (n && (location.hash || "#/home").match(/home|documents|^#?$/)) route(); }).catch(() => {});
 // Retour d'un paiement Mobile Money : on récupère le code et on ajoute les crédits
 Pro.checkPending().then((r) => {
     if (!r) return;

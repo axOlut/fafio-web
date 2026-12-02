@@ -1,5 +1,5 @@
 // Généré par tools/build_sw.py — garde FAFIO disponible hors ligne.
-const CACHE = "fafio-0ed340efc5";
+const CACHE = "fafio-bf6630cd56";
 const CORE = [
 "./",
 "css/app.css",
@@ -25,6 +25,7 @@ const CORE = [
 "js/app.js",
 "js/data/pro.js",
 "js/data/storage.js",
+"js/data/sync.js",
 "js/doc.js",
 "js/docx.js",
 "js/export/canvasutil.js",

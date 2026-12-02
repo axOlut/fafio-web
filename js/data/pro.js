@@ -56,7 +56,7 @@ export function state() {
     try { return JSON.parse(Settings.get("pro.state", "")) || {}; } catch (e) { return {}; }
 }
 export const credits = () => state().credits || 0;
-function keep(r) {
+export function keep(r) {
     if (r && typeof r.credits === "number") Settings.set("pro.state", JSON.stringify({ credits: r.credits, ref: r.ref, adsLeft: r.adsLeft, canRefer: r.canRefer, referred: r.referred }));
     return r;
 }
@@ -98,7 +98,7 @@ export async function restore(code) {
     return keep(r);
 }
 
-async function call(path, body) {
+export async function call(path, body) {
     const r = await fetch(API_URL.replace(/\/$/, "") + path, body === undefined ? {} : {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
