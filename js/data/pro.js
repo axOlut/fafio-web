@@ -3,7 +3,7 @@
 import { Settings } from "./storage.js";
 
 /** Mode test : bouton « crédits de test » dans les paramètres. */
-export const TEST_MODE = true;
+export const TEST_MODE = false;
 /** Adresse du serveur FAFIO (Cloudflare Workers). Vide = pas encore en ligne. */
 export const API_URL = "https://fafio-api.infosaxolut.workers.dev";
 /** Packs (affichés seulement au moment d'acheter) : 1 crédit = 25 F, bonus sur les gros packs. Mêmes valeurs que le serveur. */

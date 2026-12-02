@@ -37,6 +37,8 @@ a { color: var(--primary); }
 
 /* ---------- Barre du haut */
 .topbar { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 4px; max-width: 760px; width: 100%; margin: 0 auto; }
+.save-btn { flex: none; border: 1.5px solid var(--primary); background: transparent; color: var(--primary); border-radius: 999px; padding: 6px 14px; font-weight: 700; font-size: 14px; }
+.save-btn:hover, .save-btn:focus-visible { background: var(--primary-soft); }
 .topbar h1 { font-size: 19px; font-weight: 700; margin: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .icon-btn { width: 44px; height: 44px; border: 0; background: transparent; border-radius: 50%; display: grid; place-items: center; color: var(--ink); flex: none; }
 .icon-btn:active { background: var(--line); }

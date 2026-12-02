@@ -140,6 +140,8 @@ function installButton(side = false) {
     return h("button", { class: side ? "side-install install-btn" : "btn install-btn", onClick: promptInstall }, icon("download"), s("install_app"));
 }
 const go = (path) => { location.hash = "#/" + path; };
+/** Change d'écran sans ajouter d'étape à l'historique (formulaire ↔ aperçu : le retour ne tourne plus en boucle). */
+const swap = (path) => { location.replace("#/" + path); };
 
 // ---------------------------------------------------------------- Écrans
 
@@ -827,13 +829,16 @@ async function formScreen(id) {
     }
 
     list.replaceChildren(...content());
-    root.append(topbar(tr(type.title), async () => { clearTimeout(timer); await persist(); history.length > 1 ? history.back() : go("home"); }), list,
+    const saveBtn = h("button", { class: "save-btn", onClick: async () => {
+        clearTimeout(timer); await persist(); toast(s("draft_saved")); swap("documents");
+    } }, s("save_draft"));
+    root.append(topbar(tr(type.title), async () => { clearTimeout(timer); await persist(); history.length > 1 ? history.back() : go("home"); }, saveBtn), list,
         h("div", { class: "bottom-bar" }, h("button", { class: "btn", onClick: async () => {
             const problems = validate();
             if (problems.length) { toast(s("required_missing", problems.join(", ")), 5000); return; }
             const todo = countTodo(data);
             if (todo && !(await confirmDialog(s("todo_title"), s("todo_text", todo), s("todo_continue")))) return;
-            clearTimeout(timer); await persist(); go("preview/" + id);
+            clearTimeout(timer); await persist(); swap("preview/" + id);
         } }, icon("eye"), s("preview_export"))));
     mount(root);
     leaveHook = () => { clearTimeout(timer); return persist(); };
@@ -848,7 +853,7 @@ function checkBox(type, data, id) {
     return h("details", { class: "check" },
         h("summary", { class: "small" }, "⚠ ", s("check_title", list.length)),
         h("ul", { class: "small" }, ...list.map((x) => h("li", {}, x))),
-        h("button", { class: "btn soft", style: { marginTop: "6px" }, onClick: () => go("form/" + id) }, s("check_fix")));
+        h("button", { class: "btn soft", style: { marginTop: "6px" }, onClick: () => swap("form/" + id) }, s("check_fix")));
 }
 
 async function previewScreen(id) {
@@ -941,7 +946,8 @@ async function previewScreen(id) {
         } catch (e) { if (e && e.name !== "AbortError") { console.error(e); toast(s("export_error")); } }
         busy = false;
     }
-    mount(h("div", { class: "screen preview-screen" }, topbar(s("preview"), () => go("form/" + id)),
+    const saveDraft = async () => { await Drafts.save(draft); toast(s("draft_saved")); swap("documents"); };
+    mount(h("div", { class: "screen preview-screen" }, topbar(s("preview"), () => swap("form/" + id), h("button", { class: "save-btn", onClick: saveDraft }, s("save_draft"))),
         h("div", { class: "scroll" }, pagesBox),
         h("div", { class: "export" }, h("div", { class: "inner" },
             tabs, styleBox,
@@ -949,7 +955,8 @@ async function previewScreen(id) {
             h("div", { class: "title-m", style: { fontSize: "15px", marginTop: "10px" } }, s("download_as")), chips, cleanRow, balance,
             h("div", { class: "row" },
                 h("button", { class: "btn", onClick: save }, icon("download"), s("save_to_phone")),
-                h("button", { class: "btn soft", onClick: share }, icon("share"), s("share")))))));
+                h("button", { class: "btn soft", onClick: share }, icon("share"), s("share"))),
+            h("button", { class: "btn ghost", style: { width: "100%", marginTop: "8px" }, onClick: saveDraft }, s("save_only"))))));
     async function render() {
         const seq = ++renderSeq;
         pagesBox.classList.add("updating");
