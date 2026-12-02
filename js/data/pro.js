@@ -56,7 +56,7 @@ export function state() {
     try { return JSON.parse(Settings.get("pro.state", "")) || {}; } catch (e) { return {}; }
 }
 export const credits = () => state().credits || 0;
-export function keep(r) {
+function keep(r) {
     if (r && typeof r.credits === "number") Settings.set("pro.state", JSON.stringify({ credits: r.credits, ref: r.ref, adsLeft: r.adsLeft, canRefer: r.canRefer, referred: r.referred }));
     return r;
 }
@@ -98,7 +98,7 @@ export async function restore(code) {
     return keep(r);
 }
 
-export async function call(path, body) {
+async function call(path, body) {
     const r = await fetch(API_URL.replace(/\/$/, "") + path, body === undefined ? {} : {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
@@ -106,6 +106,26 @@ export async function call(path, body) {
     if (!r.ok) { const e = new Error(data.error || "HTTP " + r.status); e.data = data; e.status = r.status; throw e; }
     return data;
 }
+
+/** Accès personnalisé (identifiant + code secret) pour retrouver ses crédits sur un autre appareil. */
+export const handle = () => Settings.get("acct.handle", "");
+export async function accountWho() {
+    const r = await call("/api/account/who", { device: deviceId() });
+    Settings.set("acct.handle", r.handle || "");
+    return r.handle || "";
+}
+export async function accountCreate(h, secret) {
+    const r = await call("/api/account/create", { device: deviceId(), handle: h, secret });
+    Settings.set("acct.handle", r.handle);
+    return r.handle;
+}
+export async function accountLogin(h, secret) {
+    const r = await call("/api/account/login", { device: deviceId(), handle: h, secret });
+    Settings.set("pro.wallet", r.key);
+    Settings.set("acct.handle", String(h).trim().toLowerCase().replace(/^@/, ""));
+    return keep(r);
+}
+export const accountSecret = (secret, next) => call("/api/account/secret", { device: deviceId(), secret, next });
 
 /** Code de recharge : renvoie le nombre de crédits ajoutés. */
 export async function redeem(code) {

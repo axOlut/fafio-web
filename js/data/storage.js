@@ -34,10 +34,6 @@ async function tx(store, mode, fn) {
 
 // ---------------------------------------------------------------- Brouillons
 
-/** Écouteurs prévenus à chaque brouillon enregistré ou supprimé (sauvegarde en ligne). */
-export const draftListeners = new Set();
-const notify = (id, deleted) => { for (const f of draftListeners) { try { f(id, deleted); } catch (e) { /* écouteur en échec */ } } };
-
 export const Drafts = {
     async list() {
         const all = (await tx("drafts", "readonly", (s) => s.getAll())) || [];
@@ -47,19 +43,9 @@ export const Drafts = {
     async save(draft) {
         draft.updated = Date.now();
         await tx("drafts", "readwrite", (s) => s.put(draft));
-        notify(draft.id, false);
         return draft;
     },
-    /** Enregistre tel quel (document récupéré de la sauvegarde en ligne), sans changer sa date. */
-    put: (draft) => tx("drafts", "readwrite", (s) => s.put(draft)),
     async remove(id) {
-        const d = await this.get(id);
-        if (d) for (const ref of imageRefs(d.data)) await Images.remove(ref);
-        await tx("drafts", "readwrite", (s) => s.delete(id));
-        notify(id, true);
-    },
-    /** Supprime sur cet appareil seulement (document supprimé depuis un autre appareil). */
-    async drop(id) {
         const d = await this.get(id);
         if (d) for (const ref of imageRefs(d.data)) await Images.remove(ref);
         await tx("drafts", "readwrite", (s) => s.delete(id));
@@ -106,8 +92,6 @@ export const Images = {
     },
     get: (id) => tx("images", "readonly", (s) => s.get(id)),
     remove: (id) => tx("images", "readwrite", (s) => s.delete(id)),
-    /** Image récupérée de la sauvegarde en ligne. */
-    putBytes: (id, bytes, w, h) => tx("images", "readwrite", (s) => s.put({ id, blob: new Blob([bytes], { type: "image/jpeg" }), w, h })),
     async bytes(id) {
         const r = await this.get(id);
         if (!r) return null;
