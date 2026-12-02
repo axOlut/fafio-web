@@ -401,3 +401,17 @@ details.check li { margin: 3px 0; }
 .memo-helper[open] summary::after { content: "▴"; }
 .memo-out { white-space: pre-wrap; max-height: 50vh; overflow: auto; }
 .memo-code { font: 700 22px/1.3 ui-monospace, monospace; letter-spacing: .06em; text-align: center; padding: 12px; border: 1.5px dashed var(--primary); border-radius: 12px; user-select: all; }
+
+/* Couverture ajustée au doigt */
+.adjust { display: grid; gap: 8px; }
+.adjust-help { color: var(--primary); font-weight: 600; text-align: center; }
+.adjust-wrap { position: relative; touch-action: none; }
+.adjust-wrap > canvas { display: block; width: 100%; height: auto; }
+.zone-box { position: absolute; border: 1.5px dashed var(--primary); border-radius: 4px; cursor: grab; touch-action: none; transform-origin: center; }
+.zone-box.on { border-style: solid; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent); }
+.zone-box.dragging { cursor: grabbing; z-index: 2; }
+.zone-ghost { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+.zone-box.dragging .zone-ghost { opacity: .9; background: #fff; }
+.zone-tag { position: absolute; top: -18px; inset-inline-start: 0; font-size: 10.5px; font-weight: 700; background: var(--primary); color: #fff; padding: 1px 6px; border-radius: 6px; white-space: nowrap; pointer-events: none; }
+.adjust-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; }
+.adjust-chip.on { background: var(--primary); color: #fff; border-color: var(--primary); }

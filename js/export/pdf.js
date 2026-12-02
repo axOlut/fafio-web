@@ -66,8 +66,9 @@ export async function renderDoc(doc, scale = 2) {
         total = p.pageNo; known = p.headingPages; main = p.mainStart;
     }
     const pages = new Pages(doc.landscape ? 842 : 595, doc.landscape ? 595 : 842, scale, false);
-    new PagePainter(doc, pages, total, known, main).paint();
-    return { pages: pages.list, w: pages.w, h: pages.h };
+    const painter = new PagePainter(doc, pages, total, known, main);
+    painter.paint();
+    return { pages: pages.list, w: pages.w, h: pages.h, zones: painter.zones };
 }
 
 // ================================================================== Documents A4
@@ -90,6 +91,40 @@ class PagePainter {
         this.fonts = new Faces(th);
         this.c = null; this.y = this.top; this.pageNo = 0; this.numbered = false; this.open = false;
         this.labels = []; this.current = -1;
+        /** Blocs de la couverture déplaçables au doigt : position choisie (doc.layout) et cadres mesurés (zones). */
+        this.lay = doc.layout || {}; this.zones = []; this.cz = null;
+    }
+
+    /** Début d'un bloc de couverture (null = fin) : décalage et taille choisis dans l'aperçu. */
+    zone(name) {
+        const z = this.cz;
+        if (z) {
+            this.c && this.c.restore();
+            if (z.x1 > z.x0) {
+                const { dx, dy, s, ax, ay } = z.t;
+                const tx = (x) => ax + (x - ax) * s + dx, ty = (y) => ay + (y - ay) * s + dy;
+                this.zones.push({ name: z.name, x: tx(z.x0), y: ty(z.y0), w: (z.x1 - z.x0) * s, h: (z.y1 - z.y0) * s });
+            }
+        }
+        this.cz = null;
+        if (!name || !this.c) return;
+        const o = this.lay[name] || {};
+        const t = { dx: (o.dx || 0) * this.pw, dy: (o.dy || 0) * this.ph, s: o.s || 1, ax: (o.ax ?? 0.5) * this.pw, ay: (o.ay ?? 0.5) * this.ph };
+        this.c.save();
+        this.c.translate(t.dx, t.dy);
+        if (t.s !== 1) { this.c.translate(t.ax, t.ay); this.c.scale(t.s, t.s); this.c.translate(-t.ax, -t.ay); }
+        this.cz = { name, t, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    }
+    zb(x, y, w, h) {
+        const z = this.cz;
+        if (!z || !(w > 0) || !(h > 0)) return;
+        z.x0 = Math.min(z.x0, x); z.y0 = Math.min(z.y0, y); z.x1 = Math.max(z.x1, x + w); z.y1 = Math.max(z.y1, y + h);
+    }
+    /** Texte simple de couverture (mesuré pour le cadre du bloc). */
+    dt(text, x, base, p) {
+        const w = measure(this.c, text, p), size = p.size || 12;
+        this.zb(p.align === "right" ? x - w : p.align === "center" ? x - w / 2 : x, base - size, w, size * 1.3);
+        drawText(this.c, text, x, base, p);
     }
 
     paint() {
@@ -99,6 +134,7 @@ class PagePainter {
             else if (d.coverModel === "TP") this.coverTp();
             else if (d.coverModel === "MEMOIRE") this.coverMemoire();
             else this.cover();
+            this.zone(null);
             if (d.pageBorder) this.pageBorder();
         }
         this.fs = d.fontScale || 1;
@@ -140,9 +176,9 @@ class PagePainter {
         c.save(); c.strokeStyle = css(color); c.lineWidth = width; if (dash) c.setLineDash(dash);
         c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.restore();
     }
-    rect(x0, y0, x1, y1, color, alpha) { this.c.fillStyle = css(color, alpha); this.c.fillRect(x0, y0, x1 - x0, y1 - y0); }
-    strokeRect(x0, y0, x1, y1, color, width) { const c = this.c; c.strokeStyle = css(color); c.lineWidth = width; c.strokeRect(x0, y0, x1 - x0, y1 - y0); }
-    rrect(x0, y0, x1, y1, r, color, alpha) { const c = this.c; roundRect(c, x0, y0, x1 - x0, y1 - y0, r); c.fillStyle = css(color, alpha); c.fill(); }
+    rect(x0, y0, x1, y1, color, alpha) { this.zb(x0, y0, x1 - x0, y1 - y0); this.c.fillStyle = css(color, alpha); this.c.fillRect(x0, y0, x1 - x0, y1 - y0); }
+    strokeRect(x0, y0, x1, y1, color, width) { this.zb(x0, y0, x1 - x0, y1 - y0); const c = this.c; c.strokeStyle = css(color); c.lineWidth = width; c.strokeRect(x0, y0, x1 - x0, y1 - y0); }
+    rrect(x0, y0, x1, y1, r, color, alpha) { this.zb(x0, y0, x1 - x0, y1 - y0); const c = this.c; roundRect(c, x0, y0, x1 - x0, y1 - y0, r); c.fillStyle = css(color, alpha); c.fill(); }
     rrectStroke(x0, y0, x1, y1, r, color, width, alpha) { const c = this.c; roundRect(c, x0, y0, x1 - x0, y1 - y0, r); c.strokeStyle = css(color, alpha); c.lineWidth = width; c.stroke(); }
 
     tp(size, bold, italic, color, face) {
@@ -156,7 +192,7 @@ class PagePainter {
         return paint(size, { family: SERIF, bold, color: css(color), underline });
     }
     layout(text, p, width, align) { return layout(this.c, text, p, width, align, this.doc.rtl); }
-    drawAt(l, x, yy) { l.draw(this.c, x, yy); }
+    drawAt(l, x, yy) { this.zb(x, yy, l.width, l.height); l.draw(this.c, x, yy); }
 
     ensure(h) { if (this.y + h > this.bottom) this.newPage(); }
 
@@ -179,6 +215,7 @@ class PagePainter {
     drawImage(data, x0, y0, x1, y1) {
         const img = imageOf(data);
         if (!img || this.pages.dry) return;
+        this.zb(x0, y0, x1 - x0, y1 - y0);
         this.c.drawImage(img, x0, y0, x1 - x0, y1 - y0);
     }
 
@@ -281,23 +318,29 @@ class PagePainter {
         else if (doc.style === "CLASSIC") { this.strokeRect(30, 30, pw - 30, ph - 30, ink, 1.5); this.strokeRect(36, 36, pw - 36, ph - 36, ink, 0.6); }
         else { this.rect(0, 0, 14, ph, accent); this.rect(14, ph * 0.62, pw, ph, accent, 0x14); }
         let yy = 90;
+        this.zone("header");
         if (doc.institution.trim()) { const l = this.layout(doc.institution.toUpperCase(), this.tp(11, true, false, ink), contentW, "CENTER"); this.drawAt(l, left, yy); }
+        this.zone("title");
         yy = ph * 0.30;
         const titleL = this.layout(doc.title, this.tp(26, true, false, accent, this.fonts.head), contentW - 20, "CENTER");
         this.drawAt(titleL, left + 10, yy); yy += titleL.height + 14;
         this.line(pw / 2 - 50, yy, pw / 2 + 50, yy, accent, 2); yy += 18;
         if (doc.subtitle.trim()) { const s = this.layout(doc.subtitle, this.tp(14, false, true, 0x4B5563), contentW, "CENTER"); this.drawAt(s, left, yy); }
         yy = ph * 0.66;
+        this.zone("people");
         for (const a of docLines(doc.author)) { const l = this.layout(a, this.tp(12.5, true, false, ink), contentW, "CENTER"); this.drawAt(l, left, yy); yy += l.height + 2; }
         yy += 6;
         for (const e of docLines(doc.extra)) { const l = this.layout(e, this.tp(10.5, false, true, 0x4B5563), contentW, "CENTER"); this.drawAt(l, left, yy); yy += l.height + 1; }
+        this.zone("date");
         if (doc.date.trim()) this.drawAt(this.layout(doc.date, this.tp(10.5, false, false, this.muted), contentW, "CENTER"), left, ph - 90);
+        this.zone(null);
     }
 
     coverSimpleBg() {
         this.newPage(false);
         this.drawCoverBg();
         const { doc, ph, left, contentW, accent, ink } = this;
+        this.zone("header");
         if (doc.institution.trim()) {
             const l = this.layout(doc.institution.toUpperCase(), this.tp(10.5, true, false, accent), contentW * 0.7 - 20, "CENTER");
             this.card(left + contentW * 0.15, 70, contentW * 0.7, l.height + 16);
@@ -307,6 +350,7 @@ class PagePainter {
         const sl = doc.subtitle.trim() ? this.layout(doc.subtitle, this.tp(13, false, true, 0x4B5563), contentW * 0.82 - 36, "CENTER") : null;
         const h = tl.height + (sl ? sl.height + 10 : 0) + 40;
         const ty = ph * 0.36;
+        this.zone("title");
         this.card(left + contentW * 0.09, ty, contentW * 0.82, h, true);
         this.drawAt(tl, left + contentW * 0.09 + 18, ty + 20);
         if (sl) this.drawAt(sl, left + contentW * 0.09 + 18, ty + 30 + tl.height);
@@ -318,10 +362,12 @@ class PagePainter {
             const lay = ls.map(([t, p]) => this.layout(t, p, contentW * 0.6 - 20, "CENTER"));
             const bh = lay.reduce((s, l) => s + l.height + 3, 0) + 18;
             const by = ph * 0.70;
+            this.zone("people");
             this.card(left + contentW * 0.2, by, contentW * 0.6, bh);
             let yy = by + 9;
             lay.forEach((l) => { this.drawAt(l, left + contentW * 0.2 + 10, yy); yy += l.height + 3; });
         }
+        this.zone(null);
     }
 
     measureColumn(text, w, size) {
@@ -424,8 +470,9 @@ class PagePainter {
         const people = doc.members.length && doc.memberHeader.length ? this.membersTable(0, contentW, true) + 34 : docLines(doc.author).length * 16 + 34;
         const rest = people + (docLines(doc.supervision).length ? docLines(doc.supervision).length * 16 + 24 : 0) + (String(doc.boxText || "").trim() ? 52 : 0);
         const room = Math.min(150, ph - 130 - yy - rest - 26);
-        if (doc.photo && room >= 40) yy += this.drawLogo(doc.photo, left + contentW / 2, yy + 8, contentW * 0.82, room) + 18;
+        if (doc.photo && room >= 40) { this.zone("photo"); yy += this.drawLogo(doc.photo, left + contentW / 2, yy + 8, contentW * 0.82, room) + 18; }
         if (String(doc.boxText || "").trim()) {
+            this.zone("box");
             const w = contentW * 0.78, x = left + (contentW - w) / 2;
             const l = this.layout(doc.boxText, this.plain(11.5, true), w - 28, "CENTER");
             const h = l.height + 18;
@@ -450,6 +497,7 @@ class PagePainter {
         const { doc, ph, left, contentW, accent, hasBg } = this;
         const half = contentW / 2;
         let yy = 40;
+        this.zone("header");
         if (doc.insts && doc.insts.length) {
             if (hasBg) this.card(left - 8, yy - 8, contentW + 16, this.instHeader(yy, false) + 16);
             yy += this.instHeader(yy);
@@ -467,6 +515,7 @@ class PagePainter {
             yy = Math.max(yy + lh + 40, ph * 0.33);
         }
         const themeText = doc.subtitle.trim() ? [{ text: doc.themeLabel, underline: true }, { text: " : " }, { text: doc.subtitle.toUpperCase(), bold: true }] : null;
+        this.zone("title");
         if (hasBg) {
             const tw = contentW * 0.86;
             const tl = this.layout(doc.title.toUpperCase(), this.plain(16, true, accent, this.fonts.head), tw - 36, "CENTER");
@@ -482,6 +531,7 @@ class PagePainter {
             if (themeText) yy += this.centered(themeText, this.plain(12, false), yy) + 10;
         }
         yy = this.coverExtras(yy);
+        this.zone("people");
         const useTable = doc.members.length > 0 && doc.memberHeader.length > 0;
         const people = useTable ? [] : docLines(doc.author), sups = docLines(doc.supervision);
         if (hasBg && (useTable || people.length || sups.length)) {
@@ -514,12 +564,14 @@ class PagePainter {
             const sep = measure(this.c, " : ", this.plain(10.5, false));
             sups.forEach((sup, i) => {
                 const base = yy + 12;
-                if (i === 0) { drawText(this.c, doc.supervisionLabel, x0, base, lp); drawText(this.c, " : ", x0 + lw, base, this.plain(10.5, false)); }
-                drawText(this.c, sup, x0 + lw + sep, base, this.plain(10.5, true));
+                if (i === 0) { this.dt(doc.supervisionLabel, x0, base, lp); this.dt(" : ", x0 + lw, base, this.plain(10.5, false)); }
+                this.dt(sup, x0 + lw + sep, base, this.plain(10.5, true));
                 yy += 16;
             });
         }
+        this.zone("date");
         this.ribbon(doc.date, ph - 120);
+        this.zone(null);
     }
 
     darken(c) { const r = Math.floor(((c >> 16) & 0xFF) * 7 / 10), g = Math.floor(((c >> 8) & 0xFF) * 7 / 10), b = Math.floor((c & 0xFF) * 7 / 10); return (r << 16) | (g << 8) | b; }
@@ -527,6 +579,7 @@ class PagePainter {
     ribbon(text, top) {
         if (!text.trim()) return;
         const c = this.c;
+        this.zb(this.pw / 2 - 135, top, 270, 46);
         const light = this.theme.id === "modern" ? 0x5B9BD5 : this.accent;
         const dark = this.theme.id === "modern" ? 0x41719C : this.darken(this.accent);
         const cx = this.pw / 2, w = 150, h = 30;
@@ -583,6 +636,7 @@ class PagePainter {
         const { doc, ph, left, contentW, hasBg, ink } = this;
         const side = contentW * 0.38, mid = contentW - 2 * side;
         let yy = 40;
+        this.zone("header");
         if (hasBg) {
             const hh = Math.max(this.measureColumn(doc.headerLeft, side, 7), this.measureColumn(doc.headerRight, side, 7), 100) + 16;
             this.card(left - 8, yy - 8, contentW + 16, hh);
@@ -598,6 +652,7 @@ class PagePainter {
         }
         for (const l of labs) yy += this.centered(l.toUpperCase(), this.plain(10.5, true), yy) + 2;
         yy += 24;
+        this.zone("title");
         let banner = docLines(doc.banner);
         if (!banner.length) banner = [doc.subtitle, doc.title].filter((x) => x.trim());
         const modern = this.theme.id === "modern";
@@ -607,6 +662,7 @@ class PagePainter {
         this.scroll(boxX, yy, boxW, boxH, modern ? 0x1F5F7F : this.accent);
         this.drawAt(tl, boxX + 22, yy + 15);
         yy += boxH + 24;
+        this.zone("people");
         if (doc.group.trim()) {
             if (hasBg) {
                 const gh = this.layout(doc.group.toUpperCase(), this.plain(12, true), contentW, "CENTER").height + 12;
@@ -636,10 +692,11 @@ class PagePainter {
         if (sup) { yy += 12; yy += this.centered(supText, this.plain(13, false), yy); }
         for (const e of extras) yy += this.centered(e, this.plain(10.5, true), yy) + 4;
         if (doc.gradeBoxes) {
+            this.zone("grades");
             yy += 26;
             const bw = (contentW - 30) / 2, bh = 95;
-            drawText(this.c, doc.gradeLabel, left, yy, this.plain(10.5, false));
-            drawText(this.c, doc.observationLabel, left + contentW, yy, { ...this.plain(10.5, false), align: "right" });
+            this.dt(doc.gradeLabel, left, yy, this.plain(10.5, false));
+            this.dt(doc.observationLabel, left + contentW, yy, { ...this.plain(10.5, false), align: "right" });
             yy += 8;
             for (const x of [left, left + contentW - bw]) { this.rect(x, yy, x + bw, yy + bh, WHITE); this.strokeRect(x, yy, x + bw, yy + bh, ink, 0.9); }
             yy += bh;
@@ -648,9 +705,11 @@ class PagePainter {
             const txt = doc.yearLabel + " : " + doc.date;
             const p = { ...this.plain(12, true), align: "right" };
             const by = ph - 70;
+            this.zone("date");
             if (hasBg) { const tw = measure(this.c, txt, p); this.card(left + contentW - tw - 12, by - 18, tw + 20, 26); }
-            drawText(this.c, txt, left + contentW, by, p);
+            this.dt(txt, left + contentW, by, p);
         }
+        this.zone(null);
     }
 
     /** Modèle « mémoire » : en-tête bilingue + logo, diplôme, thème encadré, auteur, direction, jury, année. */
@@ -661,15 +720,18 @@ class PagePainter {
         if (hasBg) this.card(left - 14, 28, contentW + 28, ph - 56);
         const side = contentW * 0.38, mid = contentW - 2 * side;
         let yy = 40;
+        this.zone("header");
         const hl = this.headerColumn(doc.headerLeft, left, side, yy, 7);
         const hr = this.headerColumn(doc.headerRight, left + side + mid, side, yy, 7);
         const lg = this.drawLogo(doc.logoLeft || doc.logoRight, left + side + mid / 2, yy + 4, mid - 10, 80);
         yy += Math.max(hl, hr, lg + 4) + 12;
         for (const l of docLines(doc.institution)) yy += this.centered(l.toUpperCase(), this.plain(10.5, true), yy) + 2;
         yy += 18;
+        this.zone("degree");
         for (const l of docLines(doc.extra)) yy += this.centered(l, this.tp(11.5, false, true, ink), yy, contentW * 0.9) + 3;
         yy += 16;
         const boxW = contentW * 0.9, boxX = left + (contentW - boxW) / 2;
+        this.zone("title");
         const lab = this.layout(doc.themeLabel, this.plain(10, true, accent, null, true), boxW - 36, "CENTER");
         const tl = this.layout(doc.title.toUpperCase(), this.plain(15, true, accent, this.fonts.head), boxW - 36, "CENTER");
         const boxH = lab.height + tl.height + 38;
@@ -679,6 +741,7 @@ class PagePainter {
         this.drawAt(lab, boxX + 18, yy + 14);
         this.drawAt(tl, boxX + 18, yy + 24 + lab.height);
         yy += boxH + 26;
+        this.zone("people");
         const people = docLines(doc.author);
         if (people.length) {
             yy += this.centered(doc.participantsLabel, this.plain(11, true, ink, null, true), yy) + 6;
@@ -686,12 +749,14 @@ class PagePainter {
             yy += 18;
         }
         const sups = docLines(doc.supervision);
+        this.zone("supervision");
         if (sups.length) {
             yy += this.centered(doc.supervisionLabel, this.plain(11, true, ink, null, true), yy) + 6;
             for (const sl of sups) yy += this.centered(sl, this.plain(11, sl === sups[0]), yy) + 2;
             yy += 16;
         }
         const jury = docLines(doc.infoLines);
+        this.zone("jury");
         if (jury.length) {
             yy += this.centered(doc.membersLabel, this.plain(10.5, true, ink, null, true), yy) + 6;
             const colA = contentW * 0.3, x0 = left + contentW * 0.12;
@@ -700,7 +765,7 @@ class PagePainter {
                 const role = k > 0 ? j.substring(0, k).trim() : "";
                 const name = k > 0 ? j.substring(k + 1).trim() : j.trim();
                 const nl = this.layout(name, this.plain(10.5, false), contentW * 0.76 - colA, "LEFT");
-                if (role) drawText(this.c, role + " :", x0, yy + nl.getLineBaseline(0), this.plain(10.5, true));
+                if (role) this.dt(role + " :", x0, yy + nl.getLineBaseline(0), this.plain(10.5, true));
                 this.drawAt(nl, x0 + colA, yy);
                 yy += nl.height + 3;
             }
@@ -708,9 +773,11 @@ class PagePainter {
         }
         if (doc.group) yy += this.centered(doc.group, this.tp(10.5, false, true, ink), yy) + 4;
         if (doc.date) {
+            this.zone("date");
             const by = Math.max(yy + 20, ph - 64);
             this.centered(doc.yearLabel + " : " + doc.date, this.plain(12, true), by);
         }
+        this.zone(null);
     }
 
     tocPage(fresh = true) {

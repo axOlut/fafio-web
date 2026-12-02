@@ -1160,6 +1160,92 @@ async function previewScreen(id) {
         balance.textContent = s("credits_have", Pro.credits());
     };
     drawChips();
+    // --- Couverture ajustée au doigt : chaque bloc (en-tête, titre, photo, noms, date) se déplace et se redimensionne
+    let zones = [], adjusting = false, picked = "";
+    const adjustBtn = h("button", { class: "chip adjust-chip", style: { display: "none" }, onClick: () => { adjusting = !adjusting; picked = ""; adjustBtn.classList.toggle("on", adjusting); render(); } }, s("adjust_cover"));
+    const lay = () => (draft.data.layout = draft.data.layout || {});
+    const saveLay = async () => { await Drafts.save(draft); render(); };
+    function adjustLayer(canvas, pw, ph) {
+        const wrap = h("div", { class: "adjust-wrap" }, canvas);
+        const help = h("div", { class: "adjust-help small" }, s("adjust_help"));
+        const tools = h("div", { class: "adjust-tools" });
+        const drawTools = () => {
+            tools.replaceChildren(...(picked ? [
+                h("b", { class: "small" }, s("zone_" + picked)),
+                h("button", { class: "chip", onClick: () => scaleBy(picked, 1 / 1.1) }, "−"),
+                h("button", { class: "chip", onClick: () => scaleBy(picked, 1.1) }, "+"),
+                h("button", { class: "chip", onClick: () => { delete lay()[picked]; picked = ""; saveLay(); } }, s("adjust_reset_one")),
+            ] : []), h("button", { class: "chip", onClick: () => { draft.data.layout = {}; picked = ""; saveLay(); } }, s("adjust_reset_all")),
+            h("button", { class: "chip on", onClick: () => { adjusting = false; adjustBtn.classList.remove("on"); render(); } }, s("adjust_done")));
+        };
+        const scaleBy = (name, k) => {
+            const z = zones.find((x) => x.name === name);
+            const o = lay()[name] || (lay()[name] = {});
+            if (o.ax == null && z) { o.ax = (z.x + z.w / 2 - (o.dx || 0) * pw) / pw; o.ay = (z.y + z.h / 2 - (o.dy || 0) * ph) / ph; }
+            o.s = Math.max(0.4, Math.min(2.5, (o.s || 1) * k));
+            saveLay();
+        };
+        for (const z of zones) {
+            const box = h("div", { class: "zone-box" + (z.name === picked ? " on" : ""), title: s("zone_" + z.name) },
+                h("span", { class: "zone-tag" }, s("zone_" + z.name)));
+            Object.assign(box.style, { left: (z.x / pw) * 100 + "%", top: (z.y / ph) * 100 + "%", width: (z.w / pw) * 100 + "%", height: (z.h / ph) * 100 + "%" });
+            // Aperçu du bloc pendant le déplacement : un morceau de la page suit le doigt
+            const ghost = document.createElement("canvas");
+            const k = canvas.width / pw;
+            ghost.width = Math.max(1, Math.round(z.w * k)); ghost.height = Math.max(1, Math.round(z.h * k));
+            ghost.getContext("2d").drawImage(canvas, z.x * k, z.y * k, z.w * k, z.h * k, 0, 0, ghost.width, ghost.height);
+            ghost.className = "zone-ghost";
+            box.appendChild(ghost);
+            const pts = new Map();
+            let start = null;
+            box.addEventListener("pointerdown", (e) => {
+                e.preventDefault();
+                box.setPointerCapture(e.pointerId);
+                pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                if (picked !== z.name) { picked = z.name; wrap.querySelectorAll(".zone-box").forEach((b) => b.classList.toggle("on", b === box)); drawTools(); }
+                const rect = wrap.getBoundingClientRect();
+                const list = [...pts.values()];
+                start = { rect, list, dist: list.length > 1 ? Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y) : 0, moved: false };
+                box.classList.add("dragging");
+            });
+            box.addEventListener("pointermove", (e) => {
+                if (!start || !pts.has(e.pointerId)) return;
+                pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                const list = [...pts.values()];
+                if (list.length > 1 && start.dist) {
+                    const d = Math.hypot(list[0].x - list[1].x, list[0].y - list[1].y);
+                    box.style.transform = `scale(${d / start.dist})`; start.scale = d / start.dist; start.moved = true;
+                } else {
+                    const dx = e.clientX - start.list[0].x, dy = e.clientY - start.list[0].y;
+                    if (Math.abs(dx) + Math.abs(dy) > 3) start.moved = true;
+                    box.style.transform = `translate(${dx}px, ${dy}px)`; start.dx = dx; start.dy = dy;
+                }
+            });
+            const end = (e) => {
+                if (!start) return;
+                pts.delete(e.pointerId);
+                if (pts.size) return;
+                box.classList.remove("dragging");
+                const st = start; start = null;
+                if (!st.moved) return;
+                const o = lay()[z.name] || (lay()[z.name] = {});
+                if (st.scale) {
+                    if (o.ax == null) { o.ax = (z.x + z.w / 2 - (o.dx || 0) * pw) / pw; o.ay = (z.y + z.h / 2 - (o.dy || 0) * ph) / ph; }
+                    o.s = Math.max(0.4, Math.min(2.5, (o.s || 1) * st.scale));
+                } else {
+                    o.dx = (o.dx || 0) + (st.dx || 0) / st.rect.width;
+                    o.dy = (o.dy || 0) + (st.dy || 0) / st.rect.height;
+                }
+                saveLay();
+            };
+            box.addEventListener("pointerup", end);
+            box.addEventListener("pointercancel", end);
+            wrap.appendChild(box);
+        }
+        drawTools();
+        return h("div", { class: "adjust" }, help, wrap, tools);
+    }
+
     // Réglages du style dans l'aperçu : un onglet ouvre sa rangée, le toucher à nouveau la referme
     let tab = -1, renderTimer = null, renderSeq = 0;
     const styleBox = h("div", { class: "style-box" });
@@ -1172,7 +1258,7 @@ async function previewScreen(id) {
         const names = ["tab_theme", "tab_color", "tab_size", "tab_font", ...(sidebarCv(type, draft.data) ? ["tab_layout"] : [])];
         if (tab >= names.length) tab = -1;
         tabs.replaceChildren(...names.map((k, i) => h("button", { class: "chip" + (tab === i ? " on" : ""),
-            onClick: () => { tab = tab === i ? -1 : i; drawStyle(); } }, s(k))));
+            onClick: () => { tab = tab === i ? -1 : i; drawStyle(); } }, s(k))), adjustBtn);
         if (tab === 0) styleBox.replaceChildren(themeRow(type, draft.data, (id) => { draft.data.theme = id; drawStyle(); restyle(); }));
         else if (tab === 1) styleBox.replaceChildren(colorRow(type, draft.data, s("color_auto"), (hex) => { draft.data.color = hex; drawStyle(); restyle(); }));
         else if (tab === 2) styleBox.replaceChildren(sizeRow(draft.data, null, (v) => { draft.data.scale = v; restyle(); }));
@@ -1260,7 +1346,10 @@ async function previewScreen(id) {
             if (seq !== renderSeq) return;
             const n = r.pages.length;
             pages = n; slides = r.w === 960; drawChips();
-            pagesBox.replaceChildren(...r.pages.flatMap((cv, i) => [cv, h("div", { class: "pageno" }, s("page_n", i + 1, n))]),
+            zones = r.zones || [];
+            adjustBtn.style.display = zones.length ? "" : "none";
+            const first = zones.length && adjusting ? adjustLayer(r.pages[0], r.w, r.h) : r.pages[0];
+            pagesBox.replaceChildren(...r.pages.flatMap((cv, i) => [i === 0 ? first : cv, h("div", { class: "pageno" }, s("page_n", i + 1, n))]),
                 h("div", { class: "muted small" }, s("end_of_document")));
         } catch (e) {
             console.error(e);
