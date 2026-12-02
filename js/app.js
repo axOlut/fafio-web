@@ -677,7 +677,7 @@ async function formScreen(id) {
         };
         const body = h("div", { class: "stack-s" },
             rule ? tabs : null,
-            sub, textLabel, text, ideaBox,
+            sub, h("div", { class: "label-row" }, textLabel, h("div", { class: "label-tools" }, micButton(text, { s, lang, toast, onDone: null }))), text, ideaBox,
             h("button", { type: "button", class: "img-add", onClick: () => picker.click() }, icon("photo"), filesBtnLabel), picker,
             filesHint, chips,
             h("label", { class: "row", style: { gap: "10px", marginTop: "6px" } }, replace, h("span", { class: "small" }, s("fill_replace"))),
@@ -1673,11 +1673,62 @@ function faq() {
     mount(h("div", { class: "screen" }, topbar(s("faq"), () => go("settings")), h("div", { class: "scroll" }, items)));
 }
 
+// Accès propriétaire : 5 touches rapides sur « axOlut » dans À propos, puis le mot de passe (vérifié par le serveur)
+let ownerTaps = [];
+function ownerTap() {
+    const now = Date.now();
+    ownerTaps = ownerTaps.filter((t) => now - t < 3000).concat(now);
+    if (ownerTaps.length >= 5) { ownerTaps = []; ownerDialog(); }
+}
+function ownerDialog() {
+    const back = h("div", { class: "dialog-back" });
+    const close = () => back.remove();
+    const body = h("div", { class: "stack-s" });
+    let secret = "";
+    const num = (ph, v) => h("input", { class: "input", type: "number", inputmode: "numeric", min: "0", placeholder: ph, value: v, "aria-label": ph });
+    const pair = (a, b) => h("div", { class: "row", style: { gap: "8px" } },
+        h("label", { class: "grow stack-s small muted" }, s("owner_credits"), a), h("label", { class: "grow stack-s small muted" }, s("owner_memo"), b));
+    const ask = () => {
+        const pass = h("input", { class: "input", type: "password", autocomplete: "off", placeholder: s("owner_pass") });
+        const go = h("button", { class: "btn", onClick: async () => {
+            try { await Pro.owner(pass.value, "check"); secret = pass.value; panel(); } catch (e) { toast(s("pro_code_error", e.message)); }
+        } }, s("owner_open"));
+        body.replaceChildren(pass, go);
+        pass.focus();
+    };
+    const panel = () => {
+        const myCredits = num(s("owner_credits"), "50"), myMemo = num(s("owner_memo"), "0");
+        const giftCredits = num(s("owner_credits"), "20"), giftMemo = num(s("owner_memo"), "0");
+        const out = h("div", { class: "stack-s" });
+        body.replaceChildren(
+            h("div", { class: "title-m" }, s("owner_self")), pair(myCredits, myMemo),
+            h("button", { class: "btn", onClick: async () => {
+                try { const r = await Pro.owner(secret, "self", myCredits.value, myMemo.value); toast(s("owner_added", r.added, r.memoAdded || 0)); } catch (e) { toast(s("pro_code_error", e.message)); }
+            } }, s("owner_self_btn")),
+            h("div", { class: "title-m", style: { marginTop: "10px" } }, s("owner_gift")), h("div", { class: "small muted" }, s("owner_gift_sub")),
+            pair(giftCredits, giftMemo),
+            h("button", { class: "btn soft", onClick: async () => {
+                try {
+                    const r = await Pro.owner(secret, "code", giftCredits.value, giftMemo.value);
+                    const msg = s("owner_share", r.code, r.credits, r.memo || 0);
+                    out.replaceChildren(h("div", { class: "memo-code" }, r.code),
+                        h("div", { class: "row", style: { gap: "8px", flexWrap: "wrap" } },
+                            h("button", { class: "btn soft", onClick: async () => { try { await navigator.clipboard.writeText(r.code); toast(s("copied")); } catch (e) { /* copie refusée */ } } }, s("copy")),
+                            h("button", { class: "btn soft", onClick: () => window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank", "noopener") }, "WhatsApp")));
+                } catch (e) { toast(s("pro_code_error", e.message)); }
+            } }, s("owner_gift_btn")), out);
+    };
+    ask();
+    window.addEventListener("hashchange", close, { once: true });
+    back.appendChild(h("div", { class: "dialog", role: "dialog" }, h("h3", {}, s("owner_title")), body, h("div", { class: "actions" }, h("button", { onClick: close }, s("cancel")))));
+    document.body.appendChild(back);
+}
+
 function about() {
     mount(h("div", { class: "screen" }, topbar(s("about"), () => go("settings")), h("div", { class: "scroll stack", style: { textAlign: "center" } },
         h("img", { src: "img/logo_fafio_full.jpg", alt: "FAFIO", style: { width: "220px", maxWidth: "70%", borderRadius: "24px", margin: "8px auto 0", display: "block" } }),
         h("div", { class: "small muted" }, s("version", VERSION + " (web)")),
-        h("p", {}, s("about_text")), h("p", { class: "muted" }, s("about_company")), h("p", { class: "small muted" }, s("rights")),
+        h("p", {}, s("about_text")), h("p", { class: "muted", onClick: ownerTap }, s("about_company")), h("p", { class: "small muted" }, s("rights")),
         h("div", { class: "small", style: { display: "flex", gap: "16px", justifyContent: "center", flexWrap: "wrap" } },
             h("a", { href: privacyUrl(), target: "_blank", rel: "noopener" }, s("privacy")),
             h("a", { href: termsUrl(), target: "_blank", rel: "noopener" }, s("terms"))))));

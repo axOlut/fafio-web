@@ -161,6 +161,8 @@ export async function buyMemo(docId) {
     Settings.set("pro.pendingDoc", docId);
     location.href = r.link;
 }
+/** Accès propriétaire : mode « check », « self » (mon solde) ou « code » (code pour un proche). */
+export const owner = async (secret, mode, credits = 0, memo = 0) => keep(await call("/api/owner", { device: deviceId(), secret, mode, credits: parseInt(credits, 10) || 0, memo: parseInt(memo, 10) || 0 }));
 export const passUse = async (docId) => keep(await call("/api/pass/use", { device: deviceId(), doc: docId }));
 export const passLink = async (docId, to) => keep(await call("/api/pass/link", { device: deviceId(), doc: docId, to }));
 

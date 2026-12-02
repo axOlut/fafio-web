@@ -302,6 +302,42 @@ async function adminCodes(env, req, body) {
     return json({ codes, credits });
 }
 
+/**
+ * Accès propriétaire (caché dans « À propos ») : avec le mot de passe ADMIN_TOKEN (secret Cloudflare),
+ * ajoute des crédits à son propre portefeuille ou crée un code pour un proche (crédits et/ou Pack Mémoire).
+ * 5 essais faux par jour et par adresse, puis blocage ; au-delà de 20 essais faux par jour au total, tout est bloqué.
+ */
+async function adminGrant(env, body, req) {
+    if (!env.ADMIN_TOKEN || String(env.ADMIN_TOKEN).length < 8) return fail("accès propriétaire non configuré", 503);
+    const ip = String(req.headers.get("CF-Connecting-IP") || "anon").slice(0, 60);
+    const ipKey = `adminfail:${ip}:${today()}`, allKey = `adminfail:all:${today()}`;
+    const ipFails = parseInt((await kv(env).get(ipKey)) || "0", 10), allFails = parseInt((await kv(env).get(allKey)) || "0", 10);
+    if (ipFails >= 5 || allFails >= 20) return fail("trop d'essais, réessaie demain", 429);
+    const given = String(body.secret || ""), real = String(env.ADMIN_TOKEN);
+    let diff = given.length ^ real.length;
+    for (let i = 0; i < real.length; i++) diff |= real.charCodeAt(i) ^ (given.charCodeAt(i) || 0);
+    if (diff !== 0) {
+        await kv(env).put(ipKey, String(ipFails + 1), { expirationTtl: 60 * 60 * 26 });
+        await kv(env).put(allKey, String(allFails + 1), { expirationTtl: 60 * 60 * 26 });
+        return fail("mot de passe incorrect", 401);
+    }
+    const credits = Math.max(0, Math.min(2000, parseInt(body.credits, 10) || 0));
+    const memo = Math.max(0, Math.min(5, parseInt(body.memo, 10) || 0));
+    if (body.mode === "check") return json({ ok: true });
+    if (!credits && !memo) return fail("indique un nombre de crédits ou de Pack Mémoire");
+    if (body.mode === "code") {
+        const code = await createCode(env, credits, "owner", memo);
+        return json({ code, credits, memo });
+    }
+    const key = walletKey(body);
+    if (!key) return fail("portefeuille invalide");
+    const w = await getWallet(env, key);
+    w.credits += credits;
+    if (memo) w.memo = (w.memo || 0) + memo;
+    await saveWallet(env, key, w);
+    return json({ added: credits, memoAdded: memo, ...view(w) });
+}
+
 // ---------------------------------------------------------------- Paiement Mobile Money (Fapshi)
 
 const fapshiBase = (env) => (env.FAPSHI_SANDBOX === "1" ? "https://sandbox.fapshi.com" : "https://live.fapshi.com");
@@ -1055,6 +1091,7 @@ export default {
                 case "/api/fill": return await fill(env, body, req);
                 case "/api/expand": return await expandPart(env, body);
                 case "/api/pass/use": return await passUse(env, body);
+                case "/api/owner": return await adminGrant(env, body, req);
                 case "/api/pass/link": return await passLink(env, body);
                 case "/api/pay/init": return await payInit(env, body);
                 case "/api/pay/webhook": return await payWebhook(env, body);
