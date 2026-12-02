@@ -346,12 +346,15 @@ const TASKS = {
         + "en développant l'idée de départ et en restant cohérent avec le reste du document. Ne répète pas ce qui est déjà écrit.",
     write: "Rédige le contenu de cette rubrique pour ce document, à partir de son intitulé et des informations déjà remplies ailleurs. "
         + "Reste cohérent avec le thème et le type de document.",
+    clean: "Ce texte a été dicté à voix haute puis transcrit automatiquement. Mets-le au propre : enlève les hésitations (euh, hum, ben), "
+        + "les répétitions et les faux départs, rétablis la ponctuation, les majuscules et les mots mal reconnus quand le sens est évident "
+        + "(aide-toi de la rubrique et du document). Garde exactement les idées, la personne (je, nous) et la langue ; n'ajoute aucune idée.",
     ideas: "Propose exactement 3 contenus différents et prêts à l'emploi pour cette rubrique, cohérents avec le document. "
         + "Si la rubrique contient déjà un début, chaque proposition est une suite possible de ce début (sans le répéter). "
         + "Sépare les 3 propositions par une ligne contenant seulement ---. Pas de numéro, pas de titre.",
 };
 /** Tâches qui travaillent sur une rubrique précise (le texte peut être vide pour write et ideas). */
-const FIELD_TASKS = new Set(["continue", "complete", "write", "ideas"]);
+const FIELD_TASKS = new Set(["continue", "complete", "write", "ideas", "clean"]);
 const KIND_RULE = {
     line: "La rubrique est un champ d'une seule ligne : réponds par une seule ligne courte, sans point final inutile.",
     list: "La rubrique est une liste : un élément par ligne, sans tiret ni puce ni numéro.",
@@ -405,11 +408,11 @@ async function ai(env, body, req) {
             // IA intégrée de Cloudflare : incluse dans l'offre gratuite (10 000 « neurones » par jour), aucune clé à gérer
             const res = await env.AI.run(env.AI_MODEL || "@cf/mistralai/mistral-small-3.1-24b-instruct", {
                 messages: [{ role: "system", content: system }, { role: "user", content: user }],
-                max_tokens: 2048, temperature: field ? 0.7 : 0.4,
+                max_tokens: 2048, temperature: field && body.task !== "clean" ? 0.7 : 0.4,
             });
             out = String((res && res.response) || "").trim();
         } else {
-            out = await gemini(env, system, [{ text: user }], false, field ? 0.7 : 0.4);
+            out = await gemini(env, system, [{ text: user }], false, field && body.task !== "clean" ? 0.7 : 0.4);
         }
     } catch (e) {
         return fail(String(e.message || e), 502);

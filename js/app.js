@@ -3,7 +3,8 @@ import "./util.js";
 import { icon } from "./ui/icons.js";
 import STR from "./i18n.js";
 import { TYPES, MODULES, typeById, forModule, allowsImage, CHART_TYPES, CHART_TYPES_ALL, COVER_INSTS, seedInsts } from "./forms/catalog.js";
-import { richTools, aiButton } from "./ui/rich.js";
+import { richTools, aiButton, cleanOffer } from "./ui/rich.js";
+import { micButton } from "./ui/dictate.js";
 import { checkDoc } from "./forms/check.js";
 import { themeRow, colorRow, sizeRow, tableRow } from "./ui/style.js";
 import * as Pro from "./data/pro.js";
@@ -444,7 +445,12 @@ async function formScreen(id) {
                 if (multi) { el.placeholder = exText; el.rows = Math.min(10, Math.max(3, String(value || "").split("\n").length + 1)); }
                 el.addEventListener("input", () => onChange(el.value));
                 const withAi = aiOk(f);
-                wrap.append(withAi ? h("div", { class: "label-row" }, h("label", {}, label), aiButton(el, aiEnv(f, item, gid))) : h("label", {}, label), el);
+                const env = aiEnv(f, item, gid);
+                // Dictée vocale sur toutes les rubriques de texte ; mise au propre par l'IA là où l'IA est proposée
+                const mic = ["PHONE", "EMAIL", "NUMBER", "DATE"].includes(f.type) ? null
+                    : micButton(el, { s, lang, toast, onDone: withAi ? (a, b, said) => cleanOffer(el, a, b, said, env) : null });
+                wrap.append(withAi || mic ? h("div", { class: "label-row" }, h("label", {}, label),
+                    h("div", { class: "label-tools" }, mic, withAi ? aiButton(el, env) : null)) : h("label", {}, label), el);
                 const he = helpEl();
                 if (he) wrap.append(he);
                 if (multi && gid !== "figures" && !f.id.startsWith("cv_") && !f.id.startsWith("inst_")) {

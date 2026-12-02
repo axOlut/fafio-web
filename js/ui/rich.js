@@ -341,6 +341,53 @@ export function aiButton(input, env) {
     return el("button", { type: "button", class: "ai-mini", title: env.s("ai_title"), "aria-label": env.s("ai_title"), onClick: () => aiDialog(input, env) }, "✦ ", env.s("ai_short"));
 }
 
+/** Après une dictée : propose de mettre au propre le passage dicté (hésitations, répétitions, ponctuation). */
+export function cleanOffer(input, start, end, said, env) {
+    const { s, pro } = env;
+    if (!pro.online() || said.trim().split(/\s+/).length < 4) return;
+    const old = input.parentNode && input.parentNode.querySelector(":scope > .clean-offer");
+    if (old) old.remove();
+    const close = () => bar.remove();
+    const bar = el("div", { class: "clean-offer" },
+        el("button", { type: "button", class: "ai-mini", onClick: () => { close(); run(); } }, "✦ ", s("clean_offer")),
+        el("button", { type: "button", class: "clean-x", "aria-label": s("cancel"), onClick: close }, "×"));
+    input.after(bar);
+    setTimeout(close, 30000);
+    const ctx = env.aiCtx ? env.aiCtx() : {};
+    const body = el("div", { class: "stack-s" });
+    let back = null;
+    const replace = (out) => {
+        const v = input.value;
+        let a = start, b = end;
+        if (v.slice(a, b) !== said) { a = v.indexOf(said); b = a + said.length; }
+        input.value = a < 0 ? out : v.slice(0, a) + out + v.slice(b);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        if (back) back.remove();
+    };
+    const run = async () => {
+        body.replaceChildren(el("div", { class: "row" }, el("div", { class: "spinner" }), el("span", {}, s("ai_working"))));
+        back = back || dialog(s("clean_title"), body, [el("button", { onClick: () => back.remove() }, s("cancel"))]);
+        let r;
+        try {
+            r = await pro.aiField("clean", said, env.lang, ctx);
+        } catch (e) {
+            body.replaceChildren(el("div", { class: "small danger-t" }, e.status === 402 && e.data ? s("ai_need", e.data.need) : s("ai_error", e.message)));
+            if (e.status === 402 && e.data && env.onCredits) env.onCredits(e.data.need, e.data.credits);
+            return;
+        }
+        if (typeof r.left === "number") aiLeft = r.left;
+        const out = String(r.text || "").trim();
+        if (!out) { back.remove(); return; }
+        body.replaceChildren(
+            el("div", { class: "small muted" }, s("clean_before")), el("div", { class: "rich-ai ai-old" }, said),
+            el("div", { class: "small muted" }, s("clean_after")), el("div", { class: "rich-ai" }, out),
+            r.charged ? el("div", { class: "small muted" }, s("ai_charged", r.charged)) : el("div", { class: "small muted" }, aiLeft == null ? s("ai_free_note") : aiLeft > 0 ? s("ai_free_left", aiLeft) : s("ai_paid_note")),
+            el("div", { class: "row", style: { flexWrap: "wrap", gap: "8px" } },
+                el("button", { type: "button", class: "btn", onClick: () => replace(out) }, s("clean_replace")),
+                el("button", { type: "button", class: "btn ghost", onClick: () => back.remove() }, s("clean_keep"))));
+    };
+}
+
 /** Assistant d'une rubrique : continuer, compléter, rédiger, 3 idées, puis améliorer, corriger, développer, résumer, traduire.
  * env.aiCtx() = { doc, field, hint, kind, context } ; env.onCredits(need, have) ouvre l'achat de crédits. */
 export function aiDialog(input, env) {

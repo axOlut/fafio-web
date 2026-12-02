@@ -345,6 +345,14 @@ details.faq p { margin: 10px 0 0; color: var(--muted); }
 .label-row > label { font-size: 14px; color: var(--muted); margin: 0; }
 .ai-mini { flex: none; border: 1.5px solid var(--primary-soft); background: var(--primary-soft); color: var(--on-primary-soft); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; font-weight: 700; line-height: 1.4; }
 .ai-mini:hover, .ai-mini:focus-visible { border-color: var(--primary); }
+.label-tools { display: flex; align-items: center; gap: 6px; flex: none; }
+.mic-mini { flex: none; display: inline-grid; place-items: center; width: 30px; height: 26px; border: 1.5px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 0; }
+.mic-mini:hover, .mic-mini:focus-visible { border-color: var(--primary); color: var(--primary); }
+.mic-mini.on { background: var(--danger); border-color: var(--danger); color: #fff; animation: mic-pulse 1.2s ease-out infinite; }
+@keyframes mic-pulse { 0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, .45); } 100% { box-shadow: 0 0 0 9px rgba(220, 38, 38, 0); } }
+@media (prefers-reduced-motion: reduce) { .mic-mini.on { animation: none; } }
+.clean-offer { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.clean-x { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 6px; }
 .ai-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: start; border: 1.5px solid var(--line); background: var(--surface); border-radius: 14px; padding: 12px 14px; color: inherit; }
 .ai-choice b { font-size: 15px; }
 .ai-choice.main { border-color: var(--primary); background: var(--primary-soft); color: var(--on-primary-soft); }
