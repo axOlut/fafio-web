@@ -266,7 +266,8 @@ function visual(item, color, images, lang) {
     if (item.kind === "2") {
         const refs = ["image", "image2", "image3", "image4"].map((k) => item[k]).filter((r) => r && images.has(r));
         const key = "plate_" + refs.join("_");
-        const p = images.get(key) || images.get(item.image || "");
+        // une seule photo dans la planche (même si ce n'est pas la a) : elle est montrée seule
+        const p = images.get(key) || images.get(refs[0] || "");
         return p ? { bytes: p.data, w: p.w, h: p.h, type: "jpeg" } : null;
     }
     const l = images.get(item.image || "");
@@ -338,14 +339,19 @@ function stamp(r, text) {
 export async function exportFile(type, data, lang, format, opts = {}) {
     if (format === "PNG") {
         const img = renderChart(chartSpec(new Form(data)));
-        if (!img) throw new Error("no data");
-        return new Blob([img.png], { type: MIME.PNG });
+        if (img) return new Blob([img.png], { type: MIME.PNG });
+        // Graphique encore vide : une image blanche plutôt qu'une erreur
+        const cv = document.createElement("canvas");
+        cv.width = 1200; cv.height = 800;
+        const c = cv.getContext("2d");
+        c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height);
+        return await new Promise((res) => cv.toBlob(res, MIME.PNG));
     }
     const doc = await buildDoc(type, data, lang, format === "DOCX");
     let bytes;
     if (format === "DOCX") bytes = await compressZip(writeDocx(doc));
     else if (format === "PPTX") {
-        if (!doc.slides.length) throw new Error("no slides");
+        if (!doc.slides.length) doc.slides.push(Slide.statement(doc.title || " ")); // présentation encore vide : une diapositive blanche
         linearize(doc);
         bytes = await compressZip(writePptx(doc, await templates()));
     } else {

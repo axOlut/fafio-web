@@ -1119,10 +1119,8 @@ async function formScreen(id) {
     } }, s("save_draft"));
     root.append(topbar(tr(type.title), async () => { clearTimeout(timer); await persist(); history.length > 1 ? history.back() : go("home"); }, saveBtn), list,
         h("div", { class: "bottom-bar" }, h("button", { class: "btn", onClick: async () => {
-            const problems = validate();
-            if (problems.length) { toast(s("required_missing", problems.join(", ")), 5000); return; }
-            const todo = countTodo(data);
-            if (todo && !(await confirmDialog(s("todo_title"), s("todo_text", todo), s("todo_continue")))) return;
+            // Rien ne bloque l'aperçu : ce qui manque est signalé en haut de l'aperçu (contrôle qualité)
+            if (validate().length || countTodo(data)) toast(s("preview_with_gaps"), 4000);
             clearTimeout(timer); await persist(); swap("preview/" + id);
         } }, icon("eye"), s("preview_export"))));
     mount(root);

@@ -14,6 +14,8 @@ const T = {
     certif: t("La fiche de certification n'a aucun encadreur à faire signer.", "The certificate has no supervisor to sign.", "الشهادة بلا مشرف للتوقيع."),
     footMid: t("Pied de page académique : le texte du milieu (diplôme, filière) est vide.", "Academic footer: the middle text (degree, programme) is empty.", "التذييل الأكاديمي: النص الأوسط فارغ."),
     spaces: t("Espaces en double dans : %s", "Double spaces in: %s", "مسافات مزدوجة في: %s"),
+    itemEmpty: t("Partie sautée (vide) : %s", "Skipped part (empty): %s", "جزء متروك (فارغ): %s"),
+    todo: t("Il reste %s « [à compléter] » à remplir avec tes vraies informations.", "%s \"[to be completed]\" are left to fill in with your real information.", "بقي %s « [يُستكمل] » لإكماله بمعلوماتك الحقيقية."),
 };
 
 const fill = (txt, v) => txt.replace("%s", v);
@@ -35,6 +37,14 @@ export function checkDoc(type, data, lang) {
         if (/…/.test(`${it.inst_top || ""} ${it.inst_bottom || ""}`)) dotted.push(`${tr(t("Établissement", "Institution", "مؤسسة"))} ${i + 1}`);
     });
     if (dotted.length) out.push(fill(tr(T.dots), dotted.join(", ")));
+    // Éléments de groupes (questions, chapitres, expériences…) dont un champ obligatoire est vide
+    const skipped = [];
+    for (const g of type.groups || []) (data.groups[g.id] || []).forEach((it, i) => {
+        if (g.fields.some((fd) => fd.required && isVisible(fd, it) && !String(it[fd.id] || "").trim())) skipped.push(`${tr(g.itemLabel)} ${i + 1}`);
+    });
+    if (skipped.length) out.push(fill(tr(T.itemEmpty), skipped.slice(0, 8).join(", ") + (skipped.length > 8 ? "…" : "")));
+    const todoN = (JSON.stringify({ v: data.values, g: data.groups }).match(/\[(?:à compléter|to be completed|يُستكمل)\]/g) || []).length;
+    if (todoN) out.push(fill(tr(T.todo), todoN));
     // Figures
     const figs = f.items("figures");
     figs.forEach((it, i) => {
