@@ -1229,7 +1229,7 @@ export async function toPdf(rendered, title = "FAFIO", quality = 0.9) {
         const cv = rendered.pages[i];
         const jpg = await canvasJpeg(cv, quality);
         const pn = 4 + i * 3;
-        const W = rendered.w, H = rendered.h;
+        const [W, H] = rendered.sizes ? rendered.sizes[i] : [rendered.w, rendered.h]; // pages de tailles différentes (documents scannés)
         obj(pn, [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im${i} ${pn + 2} 0 R >> /ProcSet [/PDF /ImageC] >> /Contents ${pn + 1} 0 R >>`]);
         const content = `q ${W} 0 0 ${H} 0 0 cm /Im${i} Do Q`;
         obj(pn + 1, [`<< /Length ${content.length} >>\nstream\n${content}\nendstream`]);

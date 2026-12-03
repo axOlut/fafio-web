@@ -246,6 +246,8 @@ export function chartSpec(f) {
 }
 
 const ALL = ["PDF", "DOCX"];
+/** Lettres et documents légers : aussi en image (PNG), pour les sites qui n'acceptent qu'une photo. */
+const LIGHT = ["PDF", "PNG", "DOCX"];
 const SLIDES = ["PPTX", "PDF", "DOCX"];
 
 // ============================================================ 1. RAPPORTS
@@ -631,7 +633,7 @@ const REUNION = {
 // ============================================================ 2. CV ET CANDIDATURES
 
 const CV = {
-    id: "cv", module: "CV", formats: ALL,
+    id: "cv", module: "CV", formats: LIGHT,
     title: t("CV", "CV / résumé", "سيرة ذاتية"),
     description: t("Profil, expériences, formations, compétences", "Profile, experience, education, skills", "الملف، الخبرات، التكوين، المهارات"),
     fields: [
@@ -748,7 +750,7 @@ const H_BODY = t("Laisse une ligne entre chaque paragraphe", "Leave a line betwe
 const SALUTATION = t("Madame, Monsieur,", "Dear Sir or Madam,", "سيدي، سيدتي،");
 
 const MOTIVATION = {
-    id: "motivation", module: "CV", formats: ALL,
+    id: "motivation", module: "CV", formats: LIGHT,
     title: t("Lettre de motivation", "Cover letter", "رسالة تحفيز"),
     description: t("Candidature à un emploi, un stage, une école", "Job, internship or school application", "ترشح لوظيفة أو تدريب أو مدرسة"),
     fields: [
@@ -866,7 +868,7 @@ const PITCH = {
 // ============================================================ 4. LETTRES ET ADMINISTRATIF
 
 const LETTRE = {
-    id: "lettre", module: "LETTERS", formats: ALL,
+    id: "lettre", module: "LETTERS", formats: LIGHT,
     title: t("Lettre officielle / demande", "Formal letter / request", "رسالة رسمية / طلب"),
     description: t("Demandes, requêtes, courriers administratifs", "Requests, applications, official mail", "طلبات، التماسات، مراسلات إدارية"),
     fields: [
@@ -891,7 +893,7 @@ const LETTRE = {
 };
 
 const ATTESTATION = {
-    id: "attestation", module: "LETTERS", formats: ALL,
+    id: "attestation", module: "LETTERS", formats: LIGHT,
     title: t("Attestation / déclaration", "Certificate / statement", "شهادة / تصريح"),
     description: t("Attestation de travail, de stage, sur l'honneur…", "Employment, internship, sworn statement…", "شهادة عمل، تدريب، تصريح بالشرف…"),
     fields: [
@@ -931,7 +933,7 @@ const ATTESTATION = {
 };
 
 const NOTE = {
-    id: "note", module: "LETTERS", formats: ALL,
+    id: "note", module: "LETTERS", formats: LIGHT,
     title: t("Note de service", "Internal memo", "مذكرة مصلحية"),
     description: t("Communication interne d'une structure", "Internal communication", "تواصل داخلي في المؤسسة"),
     fields: [
@@ -970,7 +972,7 @@ const NOTE = {
 // ============================================================ 5. FORMULAIRES ET FICHES
 
 const FICHE = {
-    id: "fiche", module: "FORMS", formats: ALL,
+    id: "fiche", module: "FORMS", formats: LIGHT,
     title: t("Fiche de renseignements", "Information sheet", "استمارة معلومات"),
     description: t("Fiche imprimable à remplir à la main", "Printable sheet to fill in by hand", "استمارة للطباعة تُملأ باليد"),
     fields: [

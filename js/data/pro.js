@@ -45,8 +45,8 @@ export function costOf(type, pages, slides) {
     return 1;
 }
 
-/** Formats payants : Word, PowerPoint, et le PDF sans la mention « Fait avec FAFIO ». Le PDF avec mention et l'image sont gratuits. */
-export const isPaid = (format, clean) => format === "DOCX" || format === "PPTX" || (format === "PDF" && clean);
+/** Formats payants : Word, PowerPoint, et le PDF sans la mention « Fait avec FAFIO ». Le PDF et l'image avec mention sont gratuits (sans mention : payants). */
+export const isPaid = (format, clean) => format === "DOCX" || format === "PPTX" || ((format === "PDF" || format === "PNG") && clean);
 
 // ---- Portefeuille (sans compte) : la clé secrète de l'appareil est aussi son code de sauvegarde
 const KEY_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";

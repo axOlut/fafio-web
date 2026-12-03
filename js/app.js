@@ -17,6 +17,7 @@ import { Drafts, Images, Settings, backupOf, restoreBackup } from "./data/storag
 import { exportFile, preview, sections, fileName, EXT, MIME } from "./export/exporter.js";
 import { css } from "./export/canvasutil.js";
 import { ensureFont } from "./export/fonts.js";
+import { scanScreen } from "./scan/ui.js";
 
 const VERSION = "1.0.0";
 const CONTACT = { email: "contact@axolut.net", whatsapp: "237621659927", phone: "+237658809331" };
@@ -101,6 +102,7 @@ function sidebar() {
             h("div", {}, h("div", { class: "name" }, "FAFIO"), h("div", { class: "small muted" }, s("tagline")))),
         item("home", "report", s("side_home")),
         item("documents", "folder", s("my_documents")),
+        item("scan", "scan", s("scan_title")),
         h("div", { class: "side-label" }, s("what_to_create")),
         MODULES.map((m) => item("module/" + m.id, m.icon, s("mod_" + MOD_STR[m.id]), ACCENT[m.id])),
         h("div", { class: "side-grow" }),
@@ -236,6 +238,10 @@ function home() {
         h("button", { class: "list-item", onClick: () => go("documents") },
             h("div", { class: "bubble", style: { background: "var(--primary-soft)", color: "var(--on-primary-soft)" } }, icon("folder")),
             h("div", { class: "grow" }, h("div", { class: "title-m" }, s("my_documents")), h("div", { class: "small muted" }, s("my_documents_sub"))),
+            icon("chevron", "chev")),
+        h("button", { class: "list-item", onClick: () => go("scan") },
+            h("div", { class: "bubble", style: { background: "#0E9F6E1F", color: "#0E9F6E" } }, icon("scan")),
+            h("div", { class: "grow" }, h("div", { class: "title-m" }, s("scan_title")), h("div", { class: "small muted" }, s("scan_sub"))),
             icon("chevron", "chev")),
         h("div", { class: "title-l" }, s("what_to_create")),
         grid)));
@@ -1150,11 +1156,14 @@ async function previewScreen(id) {
     const balance = h("div", { class: "small muted", style: { marginBottom: "10px" } });
     const label = { PDF: s("format_pdf"), DOCX: s("format_docx"), PPTX: s("format_pptx"), PNG: s("format_png") };
     const cost = () => Pro.costOf(type, pages, slides);
+    /** PDF et image d'un document (pas d'un graphique) : gratuits avec la mention « Fait avec FAFIO », payants sans. */
+    const markable = (f) => f === "PDF" || (f === "PNG" && type.id !== "graphique");
+    const cleanNow = () => clean && markable(format);
     const price = () => (Pro.hasPass(id) ? s("memo_included") : Pro.paidFor(id) >= cost() ? s("paid_badge") : s("cost_n", cost()));
     const drawChips = () => {
         chips.replaceChildren(...type.formats.map((f) => h("button", { class: "chip" + (f === format ? " on" : ""), onClick: () => { format = f; drawChips(); } },
-            label[f] + (f === "PDF" ? " · " + (clean ? price() : s("free_badge")) : f === "PNG" ? "" : " · " + price()))));
-        cleanRow.replaceChildren(...(format === "PDF" ? [h("label", { class: "row", style: { gap: "10px", marginBottom: "6px" } },
+            label[f] + (markable(f) ? " · " + (clean ? price() : s("free_badge")) : f === "PNG" ? "" : " · " + price()))));
+        cleanRow.replaceChildren(...(markable(format) ? [h("label", { class: "row", style: { gap: "10px", marginBottom: "6px" } },
             h("input", { type: "checkbox", checked: clean, onChange: (e) => { clean = e.target.checked; drawChips(); } }),
             h("span", { class: "small" }, s("pdf_clean", price())))] : []));
         balance.textContent = s("credits_have", Pro.credits());
@@ -1270,7 +1279,7 @@ async function previewScreen(id) {
     let busy = false;
     /** Téléchargement : gratuit (PDF avec mention) ou payé en crédits. Renvoie true si l'export peut continuer. */
     async function gate() {
-        if (!Pro.isPaid(format, clean)) {
+        if (!Pro.isPaid(format, cleanNow())) {
             if (Pro.online()) Pro.spend(id, 0).catch(() => {}); // premier document : ferme la saisie du code de parrainage
             return true;
         }
@@ -1284,22 +1293,29 @@ async function previewScreen(id) {
             return false;
         } catch (e) { toast(s("net_error", e.message)); return false; }
     }
+    /** Fichier(s) à enregistrer : une image par page quand le document en a plusieurs (nom-page1.png…). */
     async function make() {
-        const mark = format === "PDF" && !clean ? s("made_with") : null;
-        const blob = await exportFile(type, draft.data, lang, format, { mark });
-        return { blob, name: fileName(type, draft.data, lang, format) };
+        const mark = markable(format) && !clean ? s("made_with") : null;
+        const out = await exportFile(type, draft.data, lang, format, { mark });
+        const name = fileName(type, draft.data, lang, format);
+        if (!Array.isArray(out)) return [{ blob: out, name }];
+        const dot = name.lastIndexOf(".");
+        return out.map((blob, i) => ({ blob, name: `${name.slice(0, dot)}-page${i + 1}${name.slice(dot)}` }));
     }
     async function save() {
         if (busy) return;
         if (!(await gate())) return;
         busy = true;
         try {
-            const { blob, name } = await make();
-            const url = URL.createObjectURL(blob);
-            const a = h("a", { href: url, download: name });
-            document.body.appendChild(a); a.click(); a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 60000);
-            toast(s("file_saved"));
+            const files = await make();
+            for (const { blob, name } of files) {
+                const url = URL.createObjectURL(blob);
+                const a = h("a", { href: url, download: name });
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+                if (files.length > 1) await new Promise((r) => setTimeout(r, 400)); // certains navigateurs bloquent les téléchargements trop rapprochés
+            }
+            toast(files.length > 1 ? s("images_saved", files.length) : s("file_saved"));
         } catch (e) { console.error(e); toast(s("export_error")); }
         busy = false;
     }
@@ -1308,9 +1324,8 @@ async function previewScreen(id) {
         if (!(await gate())) return;
         busy = true;
         try {
-            const { blob, name } = await make();
-            const file = new File([blob], name, { type: MIME[format] });
-            if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: name });
+            const list = (await make()).map(({ blob, name }) => new File([blob], name, { type: MIME[format] }));
+            if (navigator.canShare && navigator.canShare({ files: list })) await navigator.share({ files: list, title: list[0].name });
             else { busy = false; await save(); return; }
         } catch (e) { if (e && e.name !== "AbortError") { console.error(e); toast(s("export_error")); } }
         busy = false;
@@ -1745,6 +1760,7 @@ async function route() {
         case "home": return home();
         case "module": return moduleScreen(arg);
         case "documents": return documents();
+        case "scan": return scanScreen({ h, s, icon, topbar, toast, mount, go, confirm: confirmDialog });
         case "form": return formScreen(arg);
         case "preview": return previewScreen(arg);
         case "settings": return settings();

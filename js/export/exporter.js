@@ -338,6 +338,22 @@ function stamp(r, text) {
 
 /** opts.mark : texte de la mention des PDF gratuits (absent pour un PDF payé). */
 export async function exportFile(type, data, lang, format, opts = {}) {
+    if (format === "PNG" && type.id !== "graphique") {
+        // Lettres et documents légers : une image nette par page (environ 250 ppp), à téléverser là où un PDF n'est pas accepté
+        const doc = await buildDoc(type, data, lang, false);
+        const r = await renderDoc(doc, 3.5);
+        if (opts.mark) stamp(r, opts.mark);
+        const out = [];
+        for (const cv of r.pages) {
+            const flat = document.createElement("canvas"); // fond blanc garanti (pas de transparence à l'envoi)
+            flat.width = cv.width; flat.height = cv.height;
+            const c = flat.getContext("2d");
+            c.fillStyle = "#fff"; c.fillRect(0, 0, flat.width, flat.height);
+            c.drawImage(cv, 0, 0);
+            out.push(await new Promise((res) => flat.toBlob(res, MIME.PNG)));
+        }
+        return out.length === 1 ? out[0] : out;
+    }
     if (format === "PNG") {
         const img = renderChart(chartSpec(new Form(data)));
         if (img) return new Blob([img.png], { type: MIME.PNG });
