@@ -19,7 +19,7 @@ UI_FONTS = ('fonts/f_poppins_r.ttf', 'fonts/f_poppins_b.ttf', 'fonts/f_playfair_
 def is_core(f):
     if f.startswith('fonts/'):
         return f in UI_FONTS  # les autres polices ne servent qu'aux documents exportés
-    return f.endswith(CORE_EXT) or f.startswith('img/icon') or f in ('img/apple-touch-icon.png', 'img/favicon.png', 'img/logo_fafio.png', 'img/bg_welcome.jpg')
+    return f.endswith(CORE_EXT) or f.startswith('img/icon') or f in ('apple-touch-icon.png', 'apple-touch-icon-precomposed.png', 'img/apple-touch-icon.png', 'img/favicon.png', 'img/logo_fafio.png', 'img/bg_welcome.jpg')
 core = ['./'] + [f for f in files if is_core(f)]
 rest = [f for f in files if not is_core(f)]
 sw = f'''// Généré par tools/build_sw.py — garde FAFIO disponible hors ligne.
