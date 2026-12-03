@@ -163,6 +163,7 @@ async function getWallet(env, key, migrate = 0) {
     w = { credits: WELCOME + Math.max(0, Math.min(50, parseInt(migrate, 10) || 0)), created: Date.now(), ref, by: null, first: false, ads: { day: "", n: 0 } };
     await kv(env).put("ref:" + ref, key);
     await saveWallet(env, key, w);
+    await stat(env, "new_user");
     return w;
 }
 
@@ -340,7 +341,8 @@ async function adminCodes(env, req, body) {
  * ajoute des crédits à son propre portefeuille ou crée un code pour un proche (crédits et/ou Pack Mémoire).
  * 5 essais faux par jour et par adresse, puis blocage ; au-delà de 20 essais faux par jour au total, tout est bloqué.
  */
-async function adminGrant(env, body, req) {
+/** Vérifie le mot de passe propriétaire (ADMIN_TOKEN) avec blocage après trop d'essais. Renvoie une réponse d'erreur, ou null si c'est bon. */
+async function ownerAuth(env, body, req) {
     if (!env.ADMIN_TOKEN || String(env.ADMIN_TOKEN).length < 8) return fail("accès propriétaire non configuré", 503);
     const ip = String(req.headers.get("CF-Connecting-IP") || "anon").slice(0, 60);
     const ipKey = `adminfail:${ip}:${today()}`, allKey = `adminfail:all:${today()}`;
@@ -354,12 +356,20 @@ async function adminGrant(env, body, req) {
         await kv(env).put(allKey, String(allFails + 1), { expirationTtl: 60 * 60 * 26 });
         return fail("mot de passe incorrect", 401);
     }
+    return null;
+}
+
+async function adminGrant(env, body, req) {
+    const denied = await ownerAuth(env, body, req);
+    if (denied) return denied;
     const credits = Math.max(0, Math.min(2000, parseInt(body.credits, 10) || 0));
     const memo = Math.max(0, Math.min(5, parseInt(body.memo, 10) || 0));
     if (body.mode === "check") return json({ ok: true });
     if (!credits && !memo) return fail("indique un nombre de crédits ou de Pack Mémoire");
     if (body.mode === "code") {
         const code = await createCode(env, credits, "owner", memo);
+        await stat(env, "gift_credits", credits);
+        if (memo) await stat(env, "gift_memo", memo);
         return json({ code, credits, memo });
     }
     const key = walletKey(body);
@@ -369,6 +379,90 @@ async function adminGrant(env, body, req) {
     if (memo) w.memo = (w.memo || 0) + memo;
     await saveWallet(env, key, w);
     return json({ added: credits, memoAdded: memo, ...view(w) });
+}
+
+// ---------------------------------------------------------------- Statistiques (tableau de bord privé du propriétaire)
+// Seulement des compteurs par jour (aucun contenu, aucune donnée personnelle) : appareils actifs, documents, aides, recettes.
+
+let statReady = null;
+const statInit = (env) => statReady || (statReady = env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS stat (day TEXT NOT NULL, name TEXT NOT NULL, n REAL NOT NULL DEFAULT 0, PRIMARY KEY (day, name))"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS seen (day TEXT NOT NULL, w TEXT NOT NULL, PRIMARY KEY (day, w))"),
+]).catch((e) => { statReady = null; throw e; }));
+
+/** Ajoute n au compteur du jour. Ne bloque jamais la demande en cas d'erreur. */
+async function stat(env, name, n = 1) {
+    if (!env.DB || !n) return;
+    try {
+        await statInit(env);
+        await env.DB.prepare("INSERT INTO stat (day, name, n) VALUES (?, ?, ?) ON CONFLICT(day, name) DO UPDATE SET n = n + excluded.n").bind(today(), name, n).run();
+    } catch (e) { /* statistiques facultatives */ }
+}
+
+/** Appareil actif aujourd'hui (compté une seule fois par jour), web ou application Android. */
+const seenCache = new Set();
+async function seen(env, key, req) {
+    if (!env.DB || !key) return;
+    const id = today() + key;
+    if (seenCache.has(id)) return;
+    if (seenCache.size > 20000) seenCache.clear();
+    try {
+        await statInit(env);
+        const r = await env.DB.prepare("INSERT OR IGNORE INTO seen (day, w) VALUES (?, ?)").bind(today(), key).run();
+        seenCache.add(id);
+        if (((r && r.meta && r.meta.changes) ?? (r && r.changes) ?? 0) === 1) {
+            const ua = String(req.headers.get("User-Agent") || "");
+            await stat(env, "active");
+            await stat(env, /Dalvik|okhttp/i.test(ua) ? "active_android" : "active_web");
+        }
+    } catch (e) { /* statistiques facultatives */ }
+}
+
+/** Tableau de bord : séries par jour sur [days] jours et chiffres totaux. */
+async function ownerStats(env, body, req) {
+    const denied = await ownerAuth(env, body, req);
+    if (denied) return denied;
+    if (!env.DB) return fail("base D1 non branchée", 503);
+    await statInit(env);
+    await d1Init(env);
+    const days = Math.max(7, Math.min(366, parseInt(body.days, 10) || 30));
+    const from = new Date(Date.now() - (days - 1) * 86400000).toISOString().slice(0, 10).replaceAll("-", "");
+    // Recettes déjà encaissées avant la mise en place des statistiques : reprises une fois depuis les paiements (30 derniers jours)
+    if (!(await env.DB.prepare("SELECT 1 FROM stat WHERE day = '0' AND name = 'backfill'").first())) {
+        const { results: txs = [] } = await env.DB.prepare("SELECT v FROM kv WHERE k LIKE 'tx:%'").all();
+        for (const { v } of txs) {
+            try {
+                const t = JSON.parse(v);
+                if (!t.code) continue;
+                const d = new Date(t.paid || t.created).toISOString().slice(0, 10).replaceAll("-", "");
+                for (const [name, n] of [["revenue", t.price || 0], ["pay", 1], ["memo_sold", t.memo || 0]]) if (n) {
+                    await env.DB.prepare("INSERT INTO stat (day, name, n) VALUES (?, ?, ?) ON CONFLICT(day, name) DO UPDATE SET n = n + excluded.n").bind(d, name, n).run();
+                }
+            } catch (e) { /* paiement illisible : ignoré */ }
+        }
+        await env.DB.prepare("INSERT OR IGNORE INTO stat (day, name, n) VALUES ('0', 'backfill', 1)").run();
+    }
+    const series = {};
+    const { results: rows = [] } = await env.DB.prepare("SELECT day, name, n FROM stat WHERE day >= ? AND day <> '0'").bind(from).all();
+    for (const r of rows) (series[r.name] = series[r.name] || {})[r.day] = r.n;
+    // Nouveaux utilisateurs : date de création de chaque portefeuille (historique complet)
+    const { results: born = [] } = await env.DB.prepare(
+        "SELECT strftime('%Y%m%d', CAST(json_extract(v, '$.created') AS INTEGER) / 1000, 'unixepoch') AS d, COUNT(*) AS c FROM kv WHERE k LIKE 'w:%' GROUP BY d").all();
+    series.new_users = {};
+    let users = 0, before = 0;
+    for (const r of born) { users += r.c; if (r.d >= from) series.new_users[r.d] = r.c; else before += r.c; }
+    const tot = await env.DB.prepare(
+        "SELECT COALESCE(SUM(json_extract(v, '$.credits')), 0) AS credits, COALESCE(SUM(json_extract(v, '$.memo')), 0) AS memo FROM kv WHERE k LIKE 'w:%'").first();
+    const all = await env.DB.prepare("SELECT name, SUM(n) AS n FROM stat WHERE day <> '0' GROUP BY name").all();
+    const sums = Object.fromEntries((all.results || []).map((r) => [r.name, r.n]));
+    const month = today().slice(0, 6);
+    const m = await env.DB.prepare("SELECT COALESCE(SUM(n), 0) AS n FROM stat WHERE name = 'revenue' AND day LIKE ?").bind(month + "%").first();
+    const accounts = await env.DB.prepare("SELECT COUNT(*) AS c FROM kv WHERE k LIKE 'acct:%'").first();
+    return json({
+        from, days, today: today(), series,
+        totals: { users, usersBefore: before, creditsHeld: tot.credits, memoUnused: tot.memo, accounts: accounts.c, revenueMonth: m.n, ...sums },
+        note: "Les utilisateurs déjà créés avant la base D1 apparaissent au fur et à mesure qu'ils rouvrent FAFIO.",
+    });
 }
 
 // ---------------------------------------------------------------- Paiement Mobile Money (Fapshi)
@@ -417,7 +511,13 @@ async function settle(env, transId) {
     if (tx.code || tx.status === "FAILED" || tx.status === "EXPIRED") return tx;
     const st = await fapshi(env, "/payment-status/" + encodeURIComponent(transId));
     tx.status = st.status;
-    if (st.status === "SUCCESSFUL" && !tx.code && Number(st.amount) >= (tx.price || (PACKS[tx.pack] || {}).price || Infinity)) tx.code = await createCode(env, tx.credits, "fapshi:" + transId, tx.memo || 0);
+    if (st.status === "SUCCESSFUL" && !tx.code && Number(st.amount) >= (tx.price || (PACKS[tx.pack] || {}).price || Infinity)) {
+        tx.code = await createCode(env, tx.credits, "fapshi:" + transId, tx.memo || 0);
+        tx.paid = Date.now();
+        await stat(env, "revenue", tx.price || 0);
+        await stat(env, "pay");
+        if (tx.memo) await stat(env, "memo_sold", tx.memo);
+    }
     await kv(env).put("tx:" + transId, JSON.stringify(tx), { expirationTtl: 60 * 60 * 24 * 30 });
     return tx;
 }
@@ -1104,7 +1204,7 @@ async function accountSecret(env, body) {
 // ---------------------------------------------------------------- Routage
 
 export default {
-    async fetch(req, env) {
+    async fetch(req, env, ctx) {
         const url = new URL(req.url);
         if (req.method === "OPTIONS") return json({});
         try {
@@ -1112,6 +1212,22 @@ export default {
             if (url.pathname === "/api/pay/status" && req.method === "GET") return await payStatus(env, url);
             if (req.method !== "POST") return fail("introuvable", 404);
             const body = await req.json().catch(() => ({}));
+            // Statistiques : appareil actif aujourd'hui, puis événement réussi (aide IA, remplissage, téléchargement…)
+            const key = url.pathname.startsWith("/api/owner") || url.pathname === "/api/pay/webhook" ? "" : walletKey(body);
+            const later = (p) => (ctx && ctx.waitUntil ? ctx.waitUntil(p) : p);
+            if (key) later(seen(env, key, req));
+            const res = await route(env, url, body, req);
+            const EVENT = { "/api/ai": "ai", "/api/fill": "fill", "/api/expand": "expand", "/api/spend": "download", "/api/redeem": "redeem", "/api/pass/use": "memo_used", "/api/account/create": "account" };
+            if (res.status === 200 && EVENT[url.pathname]) later(stat(env, EVENT[url.pathname]));
+            return res;
+        } catch (e) {
+            return fail(String(e.message || e), 500);
+        }
+    },
+};
+
+async function route(env, url, body, req) {
+        {
             switch (url.pathname) {
                 case "/api/wallet": return await wallet(env, body);
                 case "/api/spend": return await spend(env, body);
@@ -1125,6 +1241,7 @@ export default {
                 case "/api/expand": return await expandPart(env, body);
                 case "/api/pass/use": return await passUse(env, body);
                 case "/api/owner": return await adminGrant(env, body, req);
+                case "/api/owner/stats": return await ownerStats(env, body, req);
                 case "/api/pass/link": return await passLink(env, body);
                 case "/api/pay/init": return await payInit(env, body);
                 case "/api/pay/webhook": return await payWebhook(env, body);
@@ -1135,8 +1252,5 @@ export default {
                 case "/api/account/secret": return await accountSecret(env, body);
                 default: return fail("introuvable", 404);
             }
-        } catch (e) {
-            return fail(String(e.message || e), 500);
         }
-    },
-};
+}
