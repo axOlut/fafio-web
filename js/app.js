@@ -18,6 +18,7 @@ import { exportFile, preview, sections, fileName, EXT, MIME } from "./export/exp
 import { css } from "./export/canvasutil.js";
 import { ensureFont } from "./export/fonts.js";
 import { scanScreen } from "./scan/ui.js";
+import { hintOf } from "./forms/hints.js";
 
 const VERSION = "1.0.0";
 const CONTACT = { email: "contact@axolut.net", whatsapp: "237621659927", phone: "+237658809331" };
@@ -674,7 +675,7 @@ async function formScreen(id) {
             tabs.replaceChildren(...[["info", "fill_tab_info"], ["idea", "fill_tab_idea"]].map(([m, k]) => h("button", { type: "button", class: "chip" + (mode === m ? " on" : ""), onClick: () => { mode = m; drawMode(); } }, s(k))));
             sub.textContent = idea ? s(rule === "full" ? "fill_idea_sub_full" : "fill_idea_sub_facts") : s("fill_sub");
             textLabel.textContent = idea ? s("fill_idea_label") : s("fill_text_label");
-            text.placeholder = idea ? s("fill_idea_ph") : s("fill_text_ph");
+            text.placeholder = hintOf(type.id, lang, idea ? "idea" : "info") || (idea ? s("fill_idea_ph") : s("fill_text_ph"));
             filesBtnLabel.textContent = idea ? s("fill_idea_files") : s("fill_files");
             filesHint.textContent = s("fill_files_hint");
             ideaBox.style.display = idea ? "" : "none";
