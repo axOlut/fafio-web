@@ -13,7 +13,8 @@ import { example } from "./forms/examples.js";
 import { THEMES, FONTS, themeOf, themeFor } from "./forms/themes.js";
 import { CV_MOVABLE } from "./export/cv.js";
 import { columnsOn } from "./forms/science.js";
-import { Drafts, Images, Settings, backupOf, restoreBackup } from "./data/storage.js";
+import { Drafts, Images, Settings, backupOf, backupOfMany, restoreBackup, restoreAll } from "./data/storage.js";
+import { makeZip } from "./export/zip.js";
 import { exportFile, preview, sections, fileName, EXT, MIME } from "./export/exporter.js";
 import { css } from "./export/canvasutil.js";
 import { ensureFont } from "./export/fonts.js";
@@ -268,37 +269,129 @@ async function startDraft(type) {
     go("form/" + d.id);
 }
 
-async function documents() {
-    const drafts = await Drafts.list();
+/** Mes documents : appui long (ou case à cocher) pour sélectionner plusieurs documents, puis supprimer ou exporter. */
+async function documents(keep) {
+    const drafts = (await Drafts.list()).filter((d) => typeById(d.typeId));
+    const sel = new Set(keep ? [...keep].filter((id) => drafts.some((d) => d.id === id)) : []);
+    let selecting = sel.size > 0;
     const body = h("div", { class: "scroll stack" });
+    const bar = h("div", { class: "selbar" });
+    const rows = new Map();
+    const drawBar = () => {
+        bar.classList.toggle("on", selecting);
+        bar.replaceChildren(...(selecting ? [
+            h("button", { class: "icon-btn", "aria-label": s("cancel"), onClick: () => { sel.clear(); selecting = false; refresh(); } }, "✕"),
+            h("b", { class: "grow" }, s("selected_n", sel.size)),
+            h("button", { class: "chip", onClick: () => { if (sel.size === drafts.length) sel.clear(); else drafts.forEach((d) => sel.add(d.id)); refresh(); } }, sel.size === drafts.length ? s("select_none") : s("select_all")),
+            h("button", { class: "icon-btn", "aria-label": s("export_sel"), disabled: !sel.size, onClick: exportSel }, icon("download")),
+            h("button", { class: "icon-btn danger", "aria-label": s("delete"), disabled: !sel.size, onClick: deleteSel }, icon("delete")),
+        ] : []));
+    };
+    const refresh = () => {
+        for (const [id, el] of rows) {
+            el.classList.toggle("selected", sel.has(id));
+            el.classList.toggle("selecting", selecting);
+            const box = el.querySelector(".selbox");
+            if (box) box.checked = sel.has(id);
+        }
+        drawBar();
+    };
+    const toggle = (id) => { if (sel.has(id)) sel.delete(id); else sel.add(id); selecting = sel.size > 0 || selecting; if (!sel.size) selecting = false; refresh(); };
+    async function deleteSel() {
+        const n = sel.size; if (!n) return;
+        if (!(await confirmDialog(s("delete_many", n), s("delete_many_text"), s("delete")))) return;
+        for (const id of sel) await Drafts.remove(id);
+        toast(s("deleted_n", n));
+        documents();
+    }
+    async function exportSel() {
+        const list = drafts.filter((d) => sel.has(d.id)); if (!list.length) return;
+        const how = await new Promise((res) => {
+            const close = sheetBox(s("export_sel_title", list.length), [
+                h("button", { class: "list-item", onClick: () => { close(); res("backup"); } }, h("div", { class: "grow" }, h("div", { class: "title-m" }, s("export_backup")), h("div", { class: "small muted" }, s("export_backup_sub")))),
+                h("button", { class: "list-item", onClick: () => { close(); res("pdf"); } }, h("div", { class: "grow" }, h("div", { class: "title-m" }, s("export_pdf")), h("div", { class: "small muted" }, s("export_pdf_sub")))),
+            ], () => res(null));
+        });
+        if (!how) return;
+        const day = new Date().toISOString().slice(0, 10);
+        try {
+            if (how === "backup") {
+                await saveOrShare(new Blob([await backupOfMany(list)], { type: "application/json" }), `FAFIO-${list.length}-documents-${day}.fafio`);
+            } else {
+                const files = [];
+                for (let i = 0; i < list.length; i++) {
+                    toast(s("exporting_n", i + 1, list.length));
+                    const d = list[i], type = typeById(d.typeId);
+                    const b = await exportFile(type, d.data, lang, "PDF", { mark: s("made_with") });
+                    const blob = Array.isArray(b) ? b[0] : b;
+                    files.push({ name: fileName(type, d.data, lang, "PDF"), data: new Uint8Array(await blob.arrayBuffer()) });
+                }
+                if (files.length === 1) await saveOrShare(new Blob([files[0].data], { type: "application/pdf" }), files[0].name);
+                else await saveOrShare(makeZip(files), `FAFIO-${files.length}-PDF-${day}.zip`);
+            }
+        } catch (e) { console.error(e); toast(s("export_error")); }
+    }
     if (!drafts.length) body.appendChild(h("div", { class: "muted", style: { textAlign: "center", marginTop: "40px" } }, s("no_documents")));
+    else body.appendChild(h("div", { class: "small muted" }, s("select_hint")));
     for (const d of drafts) {
         const type = typeById(d.typeId);
-        if (!type) continue;
         const color = ACCENT[type.module];
         const m = MODULES.find((x) => x.id === type.module);
         const when = new Date(d.updated).toLocaleString(lang === "ar" ? "ar" : lang === "en" ? "en-GB" : "fr-FR", { dateStyle: "medium", timeStyle: "short" });
-        body.appendChild(h("div", { class: "list-item", role: "button", tabindex: "0", onClick: () => go("form/" + d.id) },
+        const box = h("input", { type: "checkbox", class: "selbox", "aria-label": s("select"), onClick: (e) => { e.stopPropagation(); selecting = true; toggle(d.id); } });
+        let timer = null, longDone = false;
+        const row = h("div", { class: "list-item docrow", role: "button", tabindex: "0",
+            onPointerDown: () => { longDone = false; clearTimeout(timer); timer = setTimeout(() => { longDone = true; selecting = true; if (navigator.vibrate) navigator.vibrate(20); toggle(d.id); }, 480); },
+            onPointerUp: () => clearTimeout(timer), onPointerLeave: () => clearTimeout(timer), onPointerCancel: () => clearTimeout(timer),
+            onContextMenu: (e) => e.preventDefault(),
+            onClick: () => { if (longDone) { longDone = false; return; } if (selecting) toggle(d.id); else go("form/" + d.id); } },
+            box,
             h("div", { class: "bubble", style: { background: color + "1F", color } }, icon(m ? m.icon : "report")),
             h("div", { class: "grow" },
                 h("div", { class: "title-m" }, d.name || s("untitled")),
                 h("div", { class: "small muted" }, tr(type.title) + " · " + s("edited_on", when))),
-            h("button", { class: "icon-btn", "aria-label": s("delete"), onClick: async (e) => {
+            h("button", { class: "icon-btn rowdel", "aria-label": s("delete"), onClick: async (e) => {
                 e.stopPropagation();
-                if (await confirmDialog(s("delete_confirm"), s("delete_confirm_text"), s("delete"))) { await Drafts.remove(d.id); documents(); }
-            } }, icon("delete"))));
+                if (await confirmDialog(s("delete_confirm"), s("delete_confirm_text"), s("delete"))) { await Drafts.remove(d.id); documents(sel); }
+            } }, icon("delete")));
+        rows.set(d.id, row);
+        body.appendChild(row);
     }
-    // Reprendre un document sauvegardé dans un fichier (.fafio), venant du web ou d'Android
+    // Reprendre des documents sauvegardés dans un fichier (.fafio), venant du web ou d'Android (un ou plusieurs)
     const picker = h("input", { type: "file", accept: ".fafio,application/json", style: { display: "none" } });
     picker.addEventListener("change", async () => {
         const f = picker.files && picker.files[0];
         picker.value = "";
         if (!f) return;
-        try { const d = await restoreBackup(await f.text()); toast(s("backup_restored")); go("form/" + d.id); }
-        catch (e) { toast(s("backup_bad")); }
+        try {
+            const list = await restoreAll(await f.text());
+            if (list.length === 1) { toast(s("backup_restored")); go("form/" + list[0].id); }
+            else { toast(s("backups_restored", list.length)); documents(); }
+        } catch (e) { toast(s("backup_bad")); }
     });
     body.prepend(h("button", { class: "btn soft", style: { width: "100%" }, onClick: () => picker.click() }, s("backup_import")), picker);
-    mount(h("div", { class: "screen" }, topbar(s("my_documents"), () => go("home")), body));
+    mount(h("div", { class: "screen" }, topbar(s("my_documents"), () => go("home")), bar, body));
+    refresh();
+}
+
+/** Petite fenêtre de choix (liste d'options). */
+function sheetBox(title, items, onCancel) {
+    const back = h("div", { class: "dialog-back" });
+    const close = () => back.remove();
+    back.addEventListener("click", (e) => { if (e.target === back) { close(); onCancel(); } });
+    back.appendChild(h("div", { class: "dialog stack" }, h("h3", {}, title), ...items,
+        h("button", { class: "btn ghost", onClick: () => { close(); onCancel(); } }, s("cancel"))));
+    document.body.appendChild(back);
+    return close;
+}
+
+/** Enregistre un fichier (ou le partage si l'appareil le propose et que le téléchargement n'est pas possible). */
+async function saveOrShare(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const a = h("a", { href: url, download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast(s("file_saved"));
 }
 
 // ---------------------------------------------------------------- Remplir avec l'IA : règles par document

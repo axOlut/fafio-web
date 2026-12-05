@@ -129,15 +129,33 @@ export async function backupOf(draft) {
     return JSON.stringify({ fafio: "backup", v: 1, doc: { id: draft.id, typeId: draft.typeId, name: draft.name || "", updated: draft.updated || Date.now(), data: draft.data }, images });
 }
 
-/** Reprend une sauvegarde : renvoie le document ajouté (copie si le même document existe déjà ici). */
-export async function restoreBackup(text) {
+/** Sauvegarde de plusieurs documents dans un seul fichier (v2 : « docs » + images partagées). */
+export async function backupOfMany(drafts) {
+    const images = {};
+    for (const d of drafts) for (const ref of imageRefs(d.data)) {
+        if (images[ref]) continue;
+        const b = await Images.bytes(ref); if (b) images[ref] = b64(b.data);
+    }
+    return JSON.stringify({ fafio: "backup", v: 2, docs: drafts.map((d) => ({ id: d.id, typeId: d.typeId, name: d.name || "", updated: d.updated || Date.now(), data: d.data })), images });
+}
+
+/** Reprend une sauvegarde (un ou plusieurs documents) : renvoie les documents ajoutés (copie si le même existe déjà ici). */
+export async function restoreAll(text) {
     const o = JSON.parse(text);
-    if (!o || o.fafio !== "backup" || !o.doc || !o.doc.typeId || !o.doc.data) throw new Error("backup");
+    const docs = o && o.fafio === "backup" ? (Array.isArray(o.docs) ? o.docs : o.doc ? [o.doc] : []) : [];
+    if (!docs.length || docs.some((x) => !x || !x.typeId || !x.data)) throw new Error("backup");
     for (const [ref, data] of Object.entries(o.images || {})) {
         if (/^img_[A-Za-z0-9._-]+$/.test(ref) && !(await Images.get(ref))) await Images.putBytes(ref, unb64(data));
     }
-    const exists = o.doc.id && (await Drafts.get(o.doc.id));
-    const d = { id: exists || !o.doc.id ? Drafts.newId() : String(o.doc.id), typeId: o.doc.typeId, name: o.doc.name || "", data: o.doc.data, created: Date.now() };
-    await Drafts.save(d);
-    return d;
+    const out = [];
+    for (const x of docs) {
+        const exists = x.id && (await Drafts.get(x.id));
+        const d = { id: exists || !x.id ? Drafts.newId() : String(x.id), typeId: x.typeId, name: x.name || "", data: x.data, created: Date.now() };
+        await Drafts.save(d);
+        out.push(d);
+    }
+    return out;
 }
+
+/** Ancienne forme (un seul document) : gardée pour les appels existants. */
+export async function restoreBackup(text) { return (await restoreAll(text))[0]; }

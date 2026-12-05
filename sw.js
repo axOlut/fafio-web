@@ -1,5 +1,5 @@
 // Généré par tools/build_sw.py — garde FAFIO disponible hors ligne.
-const CACHE = "fafio-3558fd59cd";
+const CACHE = "fafio-039f836898";
 const CORE = [
 "./",
 "apple-touch-icon-precomposed.png",
@@ -37,6 +37,7 @@ const CORE = [
 "js/export/fonts.js",
 "js/export/mathdraw.js",
 "js/export/pdf.js",
+"js/export/zip.js",
 "js/forms/catalog.js",
 "js/forms/check.js",
 "js/forms/examples.js",
