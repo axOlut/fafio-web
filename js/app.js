@@ -105,20 +105,29 @@ function sidebar() {
     return h("nav", { class: "side", "aria-label": "FAFIO" },
         h("a", { class: "side-brand", href: "#/home" },
             h("div", {}, h("div", { class: "name" }, "FAFIO"), h("div", { class: "small muted" }, s("tagline")))),
-        item("home", "report", s("side_home")),
-        item("documents", "folder", s("my_documents")),
-        item("scan", "scan", s("scan_title")),
+        item("home", "report", s("tab_home")),
+        item("create", "add", s("home_create")),
         item("file", "file", s("file_title")),
-        h("div", { class: "side-label" }, s("what_to_create")),
-        MODULES.map((m) => item("module/" + m.id, m.icon, s("mod_" + MOD_STR[m.id]), ACCENT[m.id])),
+        item("scan", "scan", s("scan_title")),
+        item("documents", "folder", s("my_documents")),
         h("div", { class: "side-grow" }),
         installButton(true),
         item("settings", "settings", s("settings")));
 }
 
 function mount(node, withSide = true) {
-    app.replaceChildren(withSide ? h("div", { class: "shell" }, sidebar(), h("main", { class: "main" }, node)) : node);
+    const cur = (location.hash.replace(/^#\/?/, "") || "home").split("/")[0];
+    const tabs = withSide && ["home", "documents", "settings"].includes(cur) ? tabBar(cur) : null;
+    app.replaceChildren(withSide ? h("div", { class: "shell" + (tabs ? " with-tabs" : "") }, sidebar(), h("main", { class: "main" }, node, tabs)) : node);
     window.scrollTo(0, 0);
+}
+
+/** Barre du bas (téléphone) : Accueil, Documents, Réglages */
+function tabBar(cur) {
+    const tab = (path, ic, label) => h("a", { class: "tab" + (cur === path ? " on" : ""), href: "#/" + path, "aria-current": cur === path ? "page" : null },
+        icon(ic), h("span", {}, label));
+    return h("nav", { class: "tabbar", "aria-label": "FAFIO" },
+        tab("home", "report", s("tab_home")), tab("documents", "folder", s("tab_docs")), tab("settings", "settings", s("tab_settings")));
 }
 
 // ---------------------------------------------------------------- Installation (Android, Windows, Mac, iPhone)
@@ -256,8 +265,36 @@ function startFromIdea(text, type) {
     return newDraftWith(type, text ? { text, files: [], mode: IDEA_RULE[type.id] ? "idea" : "info", replace: false } : null);
 }
 
-function home() {
-    const hr = new Date().getHours();
+async function home() {
+    const big = (cls, ic, title, sub, path) => h("button", { class: "home-card " + cls, onClick: () => go(path) },
+        h("span", { class: "hc-ic", "aria-hidden": "true" }, icon(ic)),
+        h("span", { class: "hc-txt" }, h("span", { class: "hc-t" }, title), h("span", { class: "hc-s" }, sub)),
+        icon("chevron", "chev"));
+    const recent = h("div", { class: "stack" });
+    mount(h("div", { class: "screen" }, h("div", { class: "scroll stack home3" },
+        h("div", { class: "home-top" }, creditChip()),
+        h("h1", { class: "home-q" }, s("home_q")),
+        big("c-create", "add", s("home_create"), s("home_create_sub"), "create"),
+        big("c-edit", "edit", s("file_title"), s("home_edit_sub"), "file"),
+        big("c-scan", "scan", s("scan_title"), s("home_scan_sub"), "scan"),
+        recent)));
+    const drafts = (await Drafts.list()).filter((d) => typeById(d.typeId)).slice(0, 3);
+    if (!drafts.length) return;
+    recent.append(
+        h("div", { class: "row home-recent-head" }, h("span", { class: "grow title-m" }, s("home_recent")), h("a", { href: "#/documents", class: "link" }, s("home_all"))),
+        ...drafts.map((d) => {
+            const type = typeById(d.typeId);
+            const m = MODULES.find((x) => x.id === type.module);
+            const color = ACCENT[type.module];
+            return h("button", { class: "recent-row", onClick: () => go("form/" + d.id) },
+                h("span", { class: "dot", style: { background: color + "1F", color } }, icon(m ? m.icon : "report")),
+                h("span", { class: "grow" }, d.name || tr(type.title)),
+                h("span", { class: "small muted" }, new Date(d.updated).toLocaleDateString(lang === "ar" ? "ar" : lang === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "short" })));
+        }));
+}
+
+/** Page « Créer un document » : l'idée, les raccourcis, puis les catégories. */
+function createScreen() {
     const ask = h("textarea", { class: "ask-input", rows: 2, dir: "auto", placeholder: s("ask_ph"), "aria-label": s("ask_ph") });
     const create = () => { const t = ask.value.trim(); if (!t) { ask.focus(); return; } startFromIdea(t); };
     ask.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); create(); } });
@@ -266,30 +303,11 @@ function home() {
     const grid = h("div", { class: "grid" }, MODULES.map((m) => h("button", { class: "tile", onClick: () => go("module/" + m.id) },
         h("div", { class: "bubble", style: { background: ACCENT[m.id] + "1F", color: ACCENT[m.id] } }, icon(m.icon)),
         h("div", {}, h("div", { class: "t" }, s("mod_" + MOD_STR[m.id])), h("div", { class: "small muted" }, s("mod_" + MOD_STR[m.id] + "_sub"))))));
-    const line = (w) => h("i", { style: { width: w } });
-    mount(h("div", { class: "screen" }, h("div", { class: "scroll stack home2" },
-        h("div", { class: "brandbar" },
-            h("div", { class: "grow" }, h("div", { class: "name" }, "FAFIO")),
-            creditChip(),
-            h("button", { class: "icon-btn", "aria-label": s("settings"), onClick: () => go("settings") }, icon("settings"))),
-        installTip(),
-        referralBanner(),
-        h("div", { class: "hello" }, h("div", { class: "muted" }, s(hr >= 4 && hr < 18 ? "home_morning" : "home_evening")), h("h2", {}, s("home_title"))),
+    mount(h("div", { class: "screen" }, topbar(s("home_create"), () => go("home")), h("div", { class: "scroll stack home2" },
         h("div", { class: "ask-card" }, ask,
             h("div", { class: "ask-row" }, micButton(ask, { s, lang, toast, onDone: null }), h("span", { class: "grow" }),
                 h("button", { class: "ask-go", onClick: create }, s("ask_go"), h("span", { class: "flip", "aria-hidden": "true" }, icon("back"))))),
         h("div", { class: "chips ask-chips" }, quick),
-        h("div", { class: "bento" },
-            h("button", { class: "bento-tile scan-tile", onClick: () => go("scan") },
-                h("span", { class: "scan-art", "aria-hidden": "true" }, h("span", { class: "sheet" }, line("55%"), line("90%"), line("80%"), line("90%"), line("60%")), h("span", { class: "beam" })),
-                h("span", { class: "bt" }, s("scan_title")), h("span", { class: "bs" }, s("scan_sub"))),
-            h("button", { class: "bento-tile file-tile", onClick: () => go("file") },
-                h("span", { class: "file-fan", "aria-hidden": "true" }, h("span", {}, "PPT"), h("span", {}, "W"), h("span", {}, "PDF")),
-                h("span", { class: "bt" }, s("file_title")), h("span", { class: "bs" }, s("file_sub")))),
-        h("button", { class: "list-item", onClick: () => go("documents") },
-            h("div", { class: "bubble", style: { background: "var(--primary-soft)", color: "var(--on-primary-soft)" } }, icon("folder")),
-            h("div", { class: "grow" }, h("div", { class: "title-m" }, s("my_documents")), h("div", { class: "small muted" }, s("my_documents_sub"))),
-            icon("chevron", "chev")),
         h("div", { class: "title-l" }, s("what_to_create")),
         grid)));
 }
@@ -304,7 +322,7 @@ function moduleScreen(id) {
             h("div", { class: "small muted" }, tr(t.description)),
             h("div", { class: "small", style: { color: ACCENT[id], marginTop: "2px" } }, s("export_formats", t.formats.map((f) => EXT[f].toUpperCase()).join(" · ")))),
         icon("chevron", "chev")));
-    mount(h("div", { class: "screen" }, topbar(s("mod_" + MOD_STR[id]), () => go("home")),
+    mount(h("div", { class: "screen" }, topbar(s("mod_" + MOD_STR[id]), () => go("create")),
         h("div", { class: "scroll stack" }, h("div", { class: "muted" }, s("choose_doc_type")), list)));
 }
 
@@ -1865,6 +1883,7 @@ function settings() {
     const round = (href, color, ic, l) => h("a", { class: "contact", href, target: href.startsWith("http") ? "_blank" : null, rel: "noopener" },
         h("div", { class: "round", style: { background: color } }, icon(ic)), l);
     mount(h("div", { class: "screen" }, topbar(s("settings"), () => go("home")), h("div", { class: "scroll" },
+        installTip(), referralBanner(),
         h("div", { class: "section-label" }, s("section_preferences")),
         h("div", { class: "card", style: { padding: "4px 16px" } },
             row("translate", s("language"), langs.find((x) => x[0] === curL)[1], () => choiceDialog(s("language"), langs, curL, (v) => { Settings.set("lang", v); applyPrefs(); settings(); })),
@@ -1970,6 +1989,7 @@ async function route() {
     if (!hasConsent()) name = "welcome"; // tant que les conditions ne sont pas acceptées, on reste sur l'accueil
     switch (name) {
         case "home": return home();
+        case "create": return createScreen();
         case "module": return moduleScreen(arg);
         case "documents": return documents();
         case "scan": return scanScreen({ h, s, icon, topbar, toast, mount, go, confirm: confirmDialog });

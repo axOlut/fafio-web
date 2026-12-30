@@ -578,7 +578,18 @@ export default {
   "file_open_edit_sub": "Écris, efface, change la police… directement dans ton fichier, puis enregistre en Word ou PDF",
   "file_new_doc": "Page blanche",
   "ed_zoom_in": "Agrandir",
-  "ed_zoom_out": "Réduire"
+  "ed_zoom_out": "Réduire",
+  "ed_zoom_out": "Réduire",
+  "home_q": "Que veux-tu faire aujourd'hui ?",
+  "home_create": "Créer un document",
+  "home_create_sub": "CV, rapport, exposé, lettre… avec l'aide de l'IA",
+  "home_edit_sub": "Word, PDF, PowerPoint : ouvre-le et modifie-le",
+  "home_scan_sub": "Une feuille en PDF, Word ou image",
+  "home_recent": "Récents",
+  "home_all": "Tout voir",
+  "tab_home": "Accueil",
+  "tab_docs": "Documents",
+  "tab_settings": "Réglages"
  },
  "en": {
   "restore_ok": "Credits restored",
@@ -1156,7 +1167,18 @@ export default {
   "file_open_edit_sub": "Write, delete, change the font… right in your file, then save as Word or PDF",
   "file_new_doc": "Blank page",
   "ed_zoom_in": "Zoom in",
-  "ed_zoom_out": "Zoom out"
+  "ed_zoom_out": "Zoom out",
+  "ed_zoom_out": "Zoom out",
+  "home_q": "What do you want to do today?",
+  "home_create": "Create a document",
+  "home_create_sub": "CV, report, presentation, letter… with AI help",
+  "home_edit_sub": "Word, PDF, PowerPoint: open it and edit it",
+  "home_scan_sub": "A sheet as PDF, Word or image",
+  "home_recent": "Recent",
+  "home_all": "See all",
+  "tab_home": "Home",
+  "tab_docs": "Documents",
+  "tab_settings": "Settings"
  },
  "ar": {
   "restore_ok": "تمت استعادة الأرصدة",
@@ -1734,6 +1756,17 @@ export default {
   "file_open_edit_sub": "اكتب واحذف وغيّر الخط… مباشرة في ملفك، ثم احفظه بصيغة Word أو PDF",
   "file_new_doc": "صفحة فارغة",
   "ed_zoom_in": "تكبير",
-  "ed_zoom_out": "تصغير"
+  "ed_zoom_out": "تصغير",
+  "ed_zoom_out": "تصغير",
+  "home_q": "ماذا تريد أن تفعل اليوم؟",
+  "home_create": "إنشاء مستند",
+  "home_create_sub": "سيرة ذاتية، تقرير، عرض، رسالة… بمساعدة الذكاء الاصطناعي",
+  "home_edit_sub": "Word أو PDF أو PowerPoint: افتحه وعدّله",
+  "home_scan_sub": "ورقة بصيغة PDF أو Word أو صورة",
+  "home_recent": "الأحدث",
+  "home_all": "عرض الكل",
+  "tab_home": "الرئيسية",
+  "tab_docs": "المستندات",
+  "tab_settings": "الإعدادات"
  }
 };
