@@ -116,9 +116,8 @@ function sidebar() {
 }
 
 function mount(node, withSide = true) {
-    const cur = (location.hash.replace(/^#\/?/, "") || "home").split("/")[0];
-    const tabs = withSide && ["home", "documents", "settings"].includes(cur) ? tabBar(cur) : null;
-    app.replaceChildren(withSide ? h("div", { class: "shell" + (tabs ? " with-tabs" : "") }, sidebar(), h("main", { class: "main" }, node, tabs)) : node);
+    // Même mise en page sur téléphone, tablette, ordinateur et télévision : une colonne centrée
+    app.replaceChildren(node);
     window.scrollTo(0, 0);
 }
 
@@ -265,32 +264,24 @@ function startFromIdea(text, type) {
     return newDraftWith(type, text ? { text, files: [], mode: IDEA_RULE[type.id] ? "idea" : "info", replace: false } : null);
 }
 
-async function home() {
-    const big = (cls, ic, title, sub, path) => h("button", { class: "home-card " + cls, onClick: () => go(path) },
-        h("span", { class: "hc-ic", "aria-hidden": "true" }, icon(ic)),
-        h("span", { class: "hc-txt" }, h("span", { class: "hc-t" }, title), h("span", { class: "hc-s" }, sub)),
-        icon("chevron", "chev"));
-    const recent = h("div", { class: "stack" });
-    mount(h("div", { class: "screen" }, h("div", { class: "scroll stack home3" },
-        h("div", { class: "home-top" }, creditChip()),
-        h("h1", { class: "home-q" }, s("home_q")),
-        big("c-create", "add", s("home_create"), s("home_create_sub"), "create"),
-        big("c-edit", "edit", s("file_title"), s("home_edit_sub"), "file"),
-        big("c-scan", "scan", s("scan_title"), s("home_scan_sub"), "scan"),
-        recent)));
-    const drafts = (await Drafts.list()).filter((d) => typeById(d.typeId)).slice(0, 3);
-    if (!drafts.length) return;
-    recent.append(
-        h("div", { class: "row home-recent-head" }, h("span", { class: "grow title-m" }, s("home_recent")), h("a", { href: "#/documents", class: "link" }, s("home_all"))),
-        ...drafts.map((d) => {
-            const type = typeById(d.typeId);
-            const m = MODULES.find((x) => x.id === type.module);
-            const color = ACCENT[type.module];
-            return h("button", { class: "recent-row", onClick: () => go("form/" + d.id) },
-                h("span", { class: "dot", style: { background: color + "1F", color } }, icon(m ? m.icon : "report")),
-                h("span", { class: "grow" }, d.name || tr(type.title)),
-                h("span", { class: "small muted" }, new Date(d.updated).toLocaleDateString(lang === "ar" ? "ar" : lang === "en" ? "en-GB" : "fr-FR", { day: "numeric", month: "short" })));
-        }));
+function home() {
+    const ask = h("textarea", { class: "ask-input", rows: 3, dir: "auto", placeholder: s("ask_ph"), "aria-label": s("ask_ph") });
+    const create = () => { const t = ask.value.trim(); if (!t) { ask.focus(); return; } startFromIdea(t); };
+    ask.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); create(); } });
+    const card = (cls, ic, title, path) => h("button", { class: "home-card " + cls, onClick: () => go(path) },
+        h("span", { class: "hc-ic", "aria-hidden": "true" }, icon(ic)), h("span", { class: "hc-t" }, title));
+    mount(h("div", { class: "screen home4" },
+        h("div", { class: "home-top" }, creditChip(),
+            h("button", { class: "icon-btn", "aria-label": s("settings"), onClick: () => go("settings") }, icon("settings"))),
+        h("div", { class: "home-mid" },
+            h("h1", { class: "home-q" }, s("home_q")),
+            h("div", { class: "ask-card" }, ask,
+                h("div", { class: "ask-row" }, micButton(ask, { s, lang, toast, onDone: null }), h("span", { class: "grow" }),
+                    h("button", { class: "ask-go", onClick: create }, s("ask_go"), h("span", { class: "flip", "aria-hidden": "true" }, icon("back"))))),
+            h("div", { class: "home-cards" },
+                card("c-create", "add", s("home_create"), "create"),
+                card("c-edit", "edit", s("file_title"), "file"),
+                card("c-scan", "scan", s("scan_title"), "scan")))));
 }
 
 /** Page « Créer un document » : l'idée, les raccourcis, puis les catégories. */
@@ -304,6 +295,10 @@ function createScreen() {
         h("div", { class: "bubble", style: { background: ACCENT[m.id] + "1F", color: ACCENT[m.id] } }, icon(m.icon)),
         h("div", {}, h("div", { class: "t" }, s("mod_" + MOD_STR[m.id])), h("div", { class: "small muted" }, s("mod_" + MOD_STR[m.id] + "_sub"))))));
     mount(h("div", { class: "screen" }, topbar(s("home_create"), () => go("home")), h("div", { class: "scroll stack home2" },
+        h("button", { class: "list-item", onClick: () => go("documents") },
+            h("div", { class: "bubble", style: { background: "var(--primary-soft)", color: "var(--on-primary-soft)" } }, icon("folder")),
+            h("div", { class: "grow" }, h("div", { class: "title-m" }, s("my_documents")), h("div", { class: "small muted" }, s("my_documents_sub"))),
+            icon("chevron", "chev")),
         h("div", { class: "ask-card" }, ask,
             h("div", { class: "ask-row" }, micButton(ask, { s, lang, toast, onDone: null }), h("span", { class: "grow" }),
                 h("button", { class: "ask-go", onClick: create }, s("ask_go"), h("span", { class: "flip", "aria-hidden": "true" }, icon("back"))))),
@@ -532,7 +527,7 @@ async function formScreen(id) {
     function rerender() {
         const y = window.scrollY;
         sectionsCache = null;
-        list.replaceChildren(...content());
+        drawStep();
         window.scrollTo(0, y);
     }
 
@@ -873,7 +868,8 @@ async function formScreen(id) {
                     wait.remove();
                     await longWrite(body);
                 }
-                changed(); close(); rerender();
+                changed(); close();
+                if (stepKey === "start") move(1); else rerender();
                 const todo = countTodo(data);
                 toast(todo ? s("fill_done_todo", n, todo) : s("fill_done", n), 6000);
             } catch (e) {
@@ -1220,50 +1216,105 @@ async function formScreen(id) {
         return out;
     }
 
-    function content() {
-        const nodes = [];
-        if (data.longJob) {
-            const box = h("div", { class: "card stack-s long-resume" });
-            const btn = h("button", { class: "btn", onClick: async () => { btn.remove(); await longWrite(box); rerender(); } }, s("long_resume"));
-            box.append(h("div", { class: "title-m" }, s("long_title")), h("div", { class: "small muted" }, s("long_resume_sub")), btn);
-            nodes.push(box);
+    // --- formulaire étape par étape : une question à la fois
+    function styleCard() {
+        const style = h("div", { class: "stack" }, themePicker(), sidebarCv(type, data) ? layoutPicker() : null, colorPicker(), sizePicker(), type.id !== "cv" && type.module !== "SLIDES" ? tablePicker() : null, fontPicker());
+        return style;
+    }
+    function buildSteps() {
+        const steps = [];
+        steps.push({ key: "start", title: s("wiz_start"), build: () => {
+            const nodes = [h("h2", { class: "wiz-q" }, s("wiz_start"))];
+            if (data.longJob) {
+                const box = h("div", { class: "card stack-s long-resume" });
+                const btn = h("button", { class: "btn", onClick: async () => { btn.remove(); await longWrite(box); rerender(); } }, s("long_resume"));
+                box.append(h("div", { class: "title-m" }, s("long_title")), h("div", { class: "small muted" }, s("long_resume_sub")), btn);
+                nodes.push(box);
+            }
+            nodes.push(
+                h("button", { type: "button", class: "wiz-choice ai", onClick: () => fillDialog() },
+                    h("span", { class: "wc-ic", "aria-hidden": "true" }, "✨"),
+                    h("span", { class: "grow" }, h("span", { class: "wc-t" }, s("wiz_ai")), h("span", { class: "wc-s" }, s("wiz_ai_sub")))),
+                h("button", { type: "button", class: "wiz-choice", onClick: () => move(1) },
+                    h("span", { class: "wc-ic", "aria-hidden": "true" }, icon("edit")),
+                    h("span", { class: "grow" }, h("span", { class: "wc-t" }, s("wiz_self")), h("span", { class: "wc-s" }, s("wiz_self_sub")))));
+            if (type.id === "memoire") nodes.push(memoCard(), memoHelper());
+            return nodes;
+        } });
+        for (const f of type.fields.filter((x) => isVisible(x, data.values))) {
+            steps.push({ key: "f:" + f.id, title: tr(f.label), optional: !f.required, done: () => String(data.values[f.id] || "").trim() !== "", build: () => [
+                fieldInput(f, data.values[f.id] || "", (v) => setValue(f.id, v), example(type.id, null, f.id), rerender),
+                allowsImage(type, f) ? rubricImage(data.values, f.id, (k, v) => setValue(k, v)) : null,
+            ] });
         }
-        if (type.id === "memoire") nodes.push(memoCard(), memoHelper());
-        nodes.push(h("button", { type: "button", class: "card fill-card", onClick: fillDialog },
-            h("span", { class: "fill-ic", "aria-hidden": "true" }, "✨"),
-            h("span", { class: "grow" }, h("span", { class: "title-m" }, s("fill_title")), h("span", { class: "small muted" }, s("fill_card_sub")))));
-        const style = h("div", { class: "card" }, themePicker(), sidebarCv(type, data) ? layoutPicker() : null, colorPicker(), sizePicker(), type.id !== "cv" && type.module !== "SLIDES" ? tablePicker() : null, fontPicker());
+        for (const g of type.groups) {
+            steps.push({ key: "g:" + g.id, title: tr(g.label), optional: !g.minItems, done: () => (data.groups[g.id] || []).length > 0, build: () => [groupInput(g)] });
+        }
         if (type.supportsCover) {
-            const sw = h("input", { type: "checkbox" });
-            sw.checked = !!data.cover;
-            sw.addEventListener("change", () => { data.cover = sw.checked; changed(); rerender(); });
-            style.appendChild(h("div", { class: "row", style: { marginTop: "14px" } },
-                h("div", { class: "grow" }, h("div", { class: "title-m" }, s("cover_page")), h("div", { class: "small muted" }, s("cover_sub"))),
-                h("label", { class: "switch" }, sw, h("span"))));
-            if (data.cover && type.coverFields.length) {
-                const cf = h("div", { class: "fields", style: { marginTop: "12px" } });
-                for (const f of type.coverFields.filter((x) => isVisible(x, data.values))) {
-                    cf.appendChild(fieldInput(f, data.values[f.id] || "", (v) => setValue(f.id, v), example(type.id, null, f.id), rerender));
+            steps.push({ key: "cover", title: s("wiz_cover"), optional: true, done: () => !!data.cover, build: () => {
+                const sw = h("input", { type: "checkbox" });
+                sw.checked = !!data.cover;
+                sw.addEventListener("change", () => { data.cover = sw.checked; changed(); rerender(); });
+                return [h("div", { class: "row" },
+                    h("div", { class: "grow" }, h("div", { class: "title-m" }, s("cover_page")), h("div", { class: "small muted" }, s("cover_sub"))),
+                    h("label", { class: "switch" }, sw, h("span")))];
+            } });
+            if (data.cover) for (const f of type.coverFields.filter((x) => isVisible(x, data.values))) {
+                steps.push({ key: "c:" + f.id, title: tr(f.label), optional: true, done: () => String(data.values[f.id] || "").trim() !== "", build: () => {
+                    const out = [fieldInput(f, data.values[f.id] || "", (v) => setValue(f.id, v), example(type.id, null, f.id), rerender)];
                     if (f.id === "cv_inst_layout") {
-                        // Établissements : autant qu'on veut ; deux exemples à compléter la première fois
                         if (!data.groups.cv_insts) { data.groups.cv_insts = seedInsts(lang); changed(); }
-                        cf.appendChild(groupInput(COVER_INSTS));
+                        out.push(groupInput(COVER_INSTS));
                     }
-                }
-                style.appendChild(cf);
+                    return out;
+                } });
             }
         }
-        nodes.push(style);
-        const fields = h("div", { class: "card fields" });
-        for (const f of type.fields.filter((x) => isVisible(x, data.values))) {
-            fields.appendChild(fieldInput(f, data.values[f.id] || "", (v) => setValue(f.id, v), example(type.id, null, f.id), rerender));
-            if (allowsImage(type, f)) fields.appendChild(rubricImage(data.values, f.id, (k, v) => setValue(k, v)));
-        }
-        fields.appendChild(h("div", { class: "small muted", style: { marginTop: "12px" } }, s("required_hint")));
-        nodes.push(fields);
-        for (const g of type.groups) nodes.push(groupInput(g));
-        nodes.push(h("div", { class: "small muted" }, s("auto_saved")));
-        return nodes;
+        steps.push({ key: "look", title: s("wiz_look"), optional: true, build: () => [styleCard()] });
+        return steps;
+    }
+    let stepKey = fillPreset && fillPreset.id === id ? "start" : (draft.stepKey || "start");
+    let steps = [];
+    const stepIndex = () => Math.max(0, steps.findIndex((x) => x.key === stepKey));
+    function move(d) {
+        const i = Math.min(steps.length - 1, Math.max(0, stepIndex() + d));
+        stepKey = steps[i].key; draft.stepKey = stepKey; changed();
+        drawStep();
+        window.scrollTo(0, 0);
+        setTimeout(() => { const el = list.querySelector(".wiz-card input:not([type=checkbox]), .wiz-card textarea, .wiz-card select"); if (el && d > 0 && stepKey !== "start") el.focus({ preventScroll: true }); }, 60);
+    }
+    function stepsDialog() {
+        const back = h("div", { class: "dialog-back" });
+        const close = () => back.remove();
+        back.appendChild(h("div", { class: "dialog" }, h("h3", {}, s("wiz_steps")),
+            h("div", { class: "stack-s", style: { maxHeight: "60vh", overflow: "auto" } }, steps.map((st, i) => h("button", { class: "chip wiz-jump" + (st.key === stepKey ? " on" : ""), onClick: () => { close(); stepKey = st.key; move(0); } },
+                h("span", { class: "n" }, String(i + 1)), h("span", { class: "grow" }, st.title), st.done && st.done() ? "✓" : ""))),
+            h("div", { class: "actions" }, h("button", { onClick: close }, s("close")))));
+        back.addEventListener("click", (e) => { if (e.target === back) close(); });
+        document.body.appendChild(back);
+    }
+    function drawStep() {
+        steps = buildSteps();
+        const i = stepIndex();
+        stepKey = steps[i].key;
+        const st = steps[i];
+        const pct = Math.round(((i + 1) / steps.length) * 100);
+        list.replaceChildren(
+            h("button", { class: "wiz-progress", onClick: stepsDialog, "aria-label": s("wiz_steps") },
+                h("span", { class: "wiz-bar" }, h("span", { style: { width: pct + "%" } })),
+                h("span", { class: "small muted" }, s("wiz_step", i + 1, steps.length) + (st.optional && st.key !== "start" && st.key !== "look" ? " · " + s("wiz_optional") : ""))),
+            h("div", { class: "wiz-card" }, st.build()));
+        navBar.replaceChildren(
+            i > 0 ? h("button", { class: "btn ghost", onClick: () => move(-1) }, s("wiz_prev")) : h("span"),
+            i < steps.length - 1
+                ? h("button", { class: "btn", onClick: () => move(1) }, s("wiz_next"))
+                : h("button", { class: "btn", onClick: goPreview }, icon("eye"), s("wiz_finish")));
+    }
+    const navBar = h("div", { class: "wiz-nav" });
+    async function goPreview() {
+        // Rien ne bloque l'aperçu : ce qui manque est signalé en haut de l'aperçu (contrôle qualité)
+        if (validate().length || countTodo(data)) toast(s("preview_with_gaps"), 4000);
+        clearTimeout(timer); await persist(); swap("preview/" + id);
     }
 
     function validate() {
@@ -1279,16 +1330,13 @@ async function formScreen(id) {
         return [...new Set(out)];
     }
 
-    list.replaceChildren(...content());
+    drawStep();
     const saveBtn = h("button", { class: "save-btn", onClick: async () => {
         clearTimeout(timer); await persist(); toast(s("draft_saved")); swap("documents");
     } }, s("save_draft"));
-    root.append(topbar(tr(type.title), async () => { clearTimeout(timer); await persist(); history.length > 1 ? history.back() : go("home"); }, saveBtn), list,
-        h("div", { class: "bottom-bar" }, h("button", { class: "btn", onClick: async () => {
-            // Rien ne bloque l'aperçu : ce qui manque est signalé en haut de l'aperçu (contrôle qualité)
-            if (validate().length || countTodo(data)) toast(s("preview_with_gaps"), 4000);
-            clearTimeout(timer); await persist(); swap("preview/" + id);
-        } }, icon("eye"), s("preview_export"))));
+    const eyeBtn = h("button", { class: "icon-btn", "aria-label": s("preview_export"), onClick: goPreview }, icon("eye"));
+    root.append(topbar(tr(type.title), async () => { clearTimeout(timer); await persist(); history.length > 1 ? history.back() : go("home"); }, h("div", { class: "row", style: { gap: "4px" } }, eyeBtn, saveBtn)), list,
+        h("div", { class: "bottom-bar" }, navBar));
     mount(root);
     if (fillPreset && fillPreset.id === id) { const p = fillPreset; fillPreset = null; fillDialog(p); }
     leaveHook = () => { clearTimeout(timer); return persist(); };
@@ -1558,31 +1606,51 @@ async function previewScreen(id) {
         busy = false;
     }
     const saveDraft = async () => { await Drafts.save(draft); toast(s("draft_saved")); swap("documents"); };
-    mount(h("div", { class: "screen preview-screen" }, topbar(s("preview"), () => swap("form/" + id), h("button", { class: "save-btn", onClick: saveDraft }, s("save_draft"))),
+    const backupNow = async () => {
+        // Copie de sécurité du document (texte et images) : à garder dans WhatsApp, Drive…
+        try {
+            await Drafts.save(draft);
+            const blob = new Blob([await backupOf(draft)], { type: "application/json" });
+            const name = (fileName(type, draft.data, lang).replace(/\.[a-z0-9]+$/i, "") || "document") + ".fafio";
+            const a = h("a", { href: URL.createObjectURL(blob), download: name });
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+            toast(s("backup_done"), 6000);
+        } catch (e) { toast(s("export_error")); }
+    };
+    /** Feuille qui monte du bas avec les réglages d'une action (les éléments sont déplacés, pas recréés). */
+    function sheet(title, nodes) {
+        const back = h("div", { class: "dialog-back pv-sheet-back" });
+        const box = h("div", { class: "pv-sheet", role: "dialog", "aria-label": title },
+            h("div", { class: "row" }, h("h3", { class: "grow" }, title), h("button", { class: "icon-btn", "aria-label": s("close"), onClick: () => back.remove() }, icon("close"))),
+            h("div", { class: "pv-sheet-body" }, nodes));
+        back.appendChild(box);
+        back.addEventListener("click", (e) => { if (e.target === back) back.remove(); });
+        document.body.appendChild(back);
+        return back;
+    }
+    const canEdit = type.formats.includes("DOCX");
+    const openEdit = async () => { await Drafts.save(draft); go(canEdit ? "edit/" + id : "form/" + id); };
+    const styleNodes = h("div", { class: "stack-s" }, tabs, styleBox);
+    const downloadNodes = h("div", { class: "stack-s" }, checkBox(type, draft.data, id), h("div", { class: "title-m", style: { fontSize: "15px" } }, s("download_as")), chips, cleanRow, balance,
+        h("div", { class: "row" },
+            h("button", { class: "btn", onClick: save }, icon("download"), s("save_to_phone")),
+            h("button", { class: "btn soft", onClick: share }, icon("share"), s("share"))));
+    const moreSheet = () => {
+        const sh = sheet(s("pv_more"), h("div", { class: "stack-s" },
+            canEdit && draft.edited ? h("button", { class: "btn ghost", onClick: async () => { sh.remove(); delete draft.edited; await Drafts.save(draft); go("edit/" + id); } }, s("ed_restart")) : null,
+            h("button", { class: "btn ghost", onClick: () => { sh.remove(); swap("form/" + id); } }, icon("edit"), s("edit_form")),
+            h("button", { class: "btn ghost", onClick: () => { sh.remove(); saveDraft(); } }, s("save_only")),
+            h("button", { class: "btn ghost", onClick: () => { sh.remove(); backupNow(); } }, s("backup_export"))));
+    };
+    if (tab === -1) tab = 0;
+    drawStyle();
+    mount(h("div", { class: "screen preview-screen" }, topbar(s("preview"), () => swap("form/" + id), h("button", { class: "icon-btn", "aria-label": s("pv_more"), onClick: moreSheet }, h("span", { style: { fontSize: "22px", lineHeight: "1" } }, "⋯"))),
         h("div", { class: "scroll" }, pagesBox),
-        h("div", { class: "export" }, h("div", { class: "inner" },
-            tabs, styleBox,
-            checkBox(type, draft.data, id),
-            h("div", { class: "title-m", style: { fontSize: "15px", marginTop: "10px" } }, s("download_as")), chips, cleanRow, balance,
-            h("div", { class: "row" },
-                h("button", { class: "btn", onClick: save }, icon("download"), s("save_to_phone")),
-                h("button", { class: "btn soft", onClick: share }, icon("share"), s("share"))),
-            type.formats.includes("DOCX") ? h("div", { class: "row", style: { marginTop: "8px" } },
-                h("button", { class: "btn soft", style: { flex: 1 }, onClick: async () => { await Drafts.save(draft); go("edit/" + id); } }, icon("edit"), s(draft.edited ? "ed_resume" : "ed_direct")),
-                draft.edited ? h("button", { class: "btn ghost", onClick: async () => { delete draft.edited; await Drafts.save(draft); go("edit/" + id); } }, s("ed_restart")) : null) : null,
-            h("button", { class: "btn ghost", style: { width: "100%", marginTop: "8px" }, onClick: saveDraft }, s("save_only")),
-            h("button", { class: "btn ghost", style: { width: "100%" }, onClick: async () => {
-                // Copie de sécurité du document (texte et images) : à garder dans WhatsApp, Drive…
-                try {
-                    await Drafts.save(draft);
-                    const blob = new Blob([await backupOf(draft)], { type: "application/json" });
-                    const name = (fileName(type, draft.data, lang).replace(/\.[a-z0-9]+$/i, "") || "document") + ".fafio";
-                    const a = h("a", { href: URL.createObjectURL(blob), download: name });
-                    document.body.appendChild(a); a.click(); a.remove();
-                    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-                    toast(s("backup_done"), 6000);
-                } catch (e) { toast(s("export_error")); }
-            } }, s("backup_export"))))));
+        h("div", { class: "pv-bar" },
+            h("button", { class: "pv-act main", onClick: openEdit }, icon("edit"), h("span", {}, s(canEdit && draft.edited ? "ed_resume" : "pv_edit"))),
+            h("button", { class: "pv-act", onClick: () => sheet(s("pv_style"), styleNodes) }, icon("palette"), h("span", {}, s("pv_style"))),
+            h("button", { class: "pv-act", onClick: () => sheet(s("pv_download"), downloadNodes) }, icon("download"), h("span", {}, s("pv_download"))))));
     async function render() {
         const seq = ++renderSeq;
         pagesBox.classList.add("updating");
@@ -2043,5 +2111,9 @@ Pro.checkPending().then((r) => {
 });
 
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-    navigator.serviceWorker.register("sw.js").catch(() => {});
+    // Nouvelle version installée : on recharge une fois pour l'afficher tout de suite
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});
 }

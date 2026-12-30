@@ -1,5 +1,5 @@
 // Généré par tools/build_sw.py — garde FAFIO disponible hors ligne.
-const CACHE = "fafio-961524b080";
+const CACHE = "fafio-099cd18795";
 const CORE = [
 "./",
 "apple-touch-icon-precomposed.png",
@@ -173,7 +173,7 @@ const REST = [
 
 // Chaque fichier est ajouté séparément : un fichier qui échoue (connexion coupée) ne bloque plus
 // l'installation du service worker, donc l'installation de l'application.
-const keep = (c, list) => Promise.allSettled(list.map((f) => c.add(f)));
+const keep = (c, list) => Promise.allSettled(list.map((f) => c.add(new Request(f, { cache: "reload" }))));
 
 self.addEventListener("install", (e) => {
     e.waitUntil(caches.open(CACHE).then((c) => keep(c, CORE)).then(() => self.skipWaiting()));
@@ -184,10 +184,13 @@ self.addEventListener("activate", (e) => {
     caches.open(CACHE).then((c) => keep(c, REST));
 });
 
+// Réseau d'abord (la dernière version s'affiche dès qu'il y a Internet), copie locale si hors ligne.
 self.addEventListener("fetch", (e) => {
     if (e.request.method !== "GET") return;
-    e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).then((r) => {
-        if (r.ok && new URL(e.request.url).origin === location.origin) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+    const url = new URL(e.request.url);
+    if (url.origin !== location.origin) return;
+    e.respondWith(fetch(e.request, { cache: "no-cache" }).then((r) => {
+        if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
         return r;
-    }).catch(() => caches.match("./"))));
+    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || caches.match("./"))));
 });

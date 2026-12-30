@@ -285,15 +285,9 @@ details.faq p { margin: 10px 0 0; color: var(--muted); }
     .fields > * { grid-column: 1 / -1; margin-top: 0 !important; }
     .fields > .field.short { grid-column: auto; }
     .card { padding: 22px 24px; }
-    .bottom-bar { box-shadow: 0 -1px 0 var(--line); padding: 12px 32px; display: flex; justify-content: flex-end; }
-    .bottom-bar .btn { margin: 0; width: auto; padding: 0 36px; }
     .main .bottom-bar { max-width: none; }
     /* aperçu : pages au centre, export à droite */
-    .preview-screen { display: grid; grid-template-columns: 1fr 340px; grid-template-rows: auto 1fr; column-gap: 8px; }
-    .preview-screen .topbar { grid-column: 1 / -1; max-width: none; }
     .preview-screen .scroll { max-width: 860px; }
-    .preview-screen .export { position: sticky; top: 16px; align-self: start; border-radius: 20px; margin: 8px 24px 24px 0; padding: 20px; }
-    .preview-screen .export .row { flex-direction: column; }
     .themes { flex-wrap: wrap; overflow: visible; }
     /* réglages de l'aperçu : la zone ouverte défile d'elle-même sous la souris, sans faire bouger la page */
     .preview-screen .style-box { max-height: min(46vh, 440px); overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; scrollbar-width: thin; }
@@ -522,3 +516,47 @@ details.check li { margin: 3px 0; }
     .shell.with-tabs .main .scroll { padding-bottom: 32px; }
     .home3 { max-width: 640px; margin: 0 auto; width: 100%; }
 }
+
+/* ---------- Accueil libre : crédits et réglages en haut, l'idée, trois choix (identique sur tous les écrans) */
+.home4 { padding: var(--safe-top) 0 var(--safe-bottom); }
+.home4 .home-top { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px 0; width: 100%; max-width: 640px; margin: 0 auto; box-sizing: border-box; }
+.home4 .home-mid { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 18px; width: 100%; max-width: 640px; margin: 0 auto; padding: 16px 20px 48px; box-sizing: border-box; }
+.home4 .home-q { margin: 0 0 2px; font-size: clamp(26px, 4.2vw, 40px); line-height: 1.15; letter-spacing: -.02em; font-weight: 700; text-align: center; }
+.home4 .ask-card { padding: 16px 16px 12px; }
+.home4 .ask-input { font-size: 17px; min-height: 72px; }
+.home-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.home4 .home-card { flex-direction: column; justify-content: center; gap: 10px; min-height: 118px; padding: 16px 10px; text-align: center; border-radius: 20px; }
+.home4 .home-card .hc-ic { width: 46px; height: 46px; border-radius: 14px; }
+.home4 .home-card .hc-t { font-size: 14.5px; font-weight: 700; line-height: 1.25; }
+@media (min-width: 900px) { .home4 .home-card { min-height: 140px; } .home4 .home-card .hc-t { font-size: 16px; } }
+
+/* ---------- Formulaire étape par étape */
+.wiz-progress { display: flex; flex-direction: column; gap: 8px; width: 100%; border: 0; background: transparent; padding: 6px 2px 4px; text-align: start; cursor: pointer; font: inherit; }
+.wiz-bar { display: block; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.wiz-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--primary); transition: width .25s; }
+.wiz-card { background: var(--surface); border-radius: 22px; padding: 22px 18px; box-shadow: 0 6px 24px rgba(17,24,39,.06); display: flex; flex-direction: column; gap: 16px; min-height: 40vh; }
+.wiz-card .field label, .wiz-card .field > .label { font-size: 19px; font-weight: 700; }
+.wiz-card .field input, .wiz-card .field textarea, .wiz-card .field select { font-size: 17px; }
+.wiz-card .field textarea { min-height: 160px; }
+.wiz-q { margin: 0 0 4px; font-size: 22px; font-weight: 700; }
+.wiz-choice { display: flex; align-items: center; gap: 14px; width: 100%; border: 1.5px solid var(--line); background: var(--surface); border-radius: 18px; padding: 18px 16px; text-align: start; font: inherit; color: var(--ink); cursor: pointer; }
+.wiz-choice.ai { border-color: var(--primary); background: var(--primary-soft); color: var(--on-primary-soft); }
+.wiz-choice .wc-ic { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; font-size: 22px; background: var(--bg); flex: none; }
+.wiz-choice .wc-ic svg { width: 24px; height: 24px; fill: var(--primary); }
+.wiz-choice .wc-t { display: block; font-weight: 700; font-size: 16.5px; }
+.wiz-choice .wc-s { display: block; font-size: 13.5px; opacity: .8; margin-top: 2px; }
+.wiz-nav { display: flex; gap: 10px; max-width: 728px; margin: 0 auto; }
+.wiz-nav > * { flex: 1; }
+.wiz-nav .btn { justify-content: center; }
+.wiz-jump { display: flex; align-items: center; gap: 10px; width: 100%; text-align: start; }
+.wiz-jump .n { width: 24px; height: 24px; border-radius: 50%; background: var(--bg); display: grid; place-items: center; font-size: 12px; font-weight: 700; flex: none; }
+
+/* ---------- Aperçu épuré : les pages, puis trois actions */
+.pv-bar { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 10px 16px calc(10px + var(--safe-bottom)); background: var(--surface); border-top: 1px solid var(--line); justify-content: center; }
+.pv-act { flex: 1; max-width: 240px; display: flex; flex-direction: column; align-items: center; gap: 4px; border: 0; border-radius: 16px; padding: 10px 6px; background: var(--bg); color: var(--ink); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.pv-act svg { width: 24px; height: 24px; fill: currentColor; }
+.pv-act.main { background: var(--primary); color: #fff; }
+.pv-sheet-back { display: flex; align-items: flex-end; padding: 0; }
+.pv-sheet { width: 100%; max-width: 640px; margin: 0 auto; background: var(--surface); border-radius: 24px 24px 0 0; padding: 14px 18px calc(18px + var(--safe-bottom)); max-height: 82vh; display: flex; flex-direction: column; box-sizing: border-box; }
+.pv-sheet h3 { margin: 0; font-size: 18px; }
+.pv-sheet-body { overflow: auto; padding-top: 8px; }
