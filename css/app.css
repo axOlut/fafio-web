@@ -452,3 +452,41 @@ details.check li { margin: 3px 0; }
 .docrow.selected { outline: 2px solid var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--surface)); }
 @media (hover: hover) { .docrow:hover .selbox { display: block; } }
 .dialog .list-item { width: 100%; text-align: start; }
+
+/* ---------- Accueil V2 : idée, Scanner, Modifier un fichier */
+.home2 .hello { padding: 2px 2px 0; }
+.home2 .hello h2 { margin: 2px 0 0; font-size: 28px; line-height: 1.12; letter-spacing: -.02em; font-weight: 700; }
+.ask-card { background: var(--surface); border-radius: 22px; padding: 14px 14px 10px; box-shadow: 0 6px 24px rgba(17,24,39,.07); border: 1px solid var(--line); }
+.ask-input { width: 100%; border: 0; outline: none; resize: none; background: transparent; font-size: 16px; line-height: 1.45; min-height: 48px; color: var(--ink); }
+.ask-input::placeholder { color: var(--muted); }
+.ask-row { display: flex; align-items: center; gap: 8px; }
+.ask-go { display: inline-flex; align-items: center; gap: 6px; border: 0; height: 44px; padding: 0 18px; border-radius: 14px; background: var(--primary); color: #fff; font-weight: 700; }
+.ask-go svg { width: 18px; height: 18px; transform: scaleX(-1); }
+[dir="rtl"] .ask-go svg { transform: none; }
+.ask-go:active { transform: scale(.97); }
+.ask-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: -4px -16px 0; padding: 0 16px 2px; }
+.ask-chips::-webkit-scrollbar { display: none; }
+.ask-chips .chip { flex: none; }
+.bento { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.bento-tile { position: relative; border: 0; border-radius: 22px; min-height: 212px; padding: 16px; display: flex; flex-direction: column; justify-content: flex-end; text-align: start; color: #fff; overflow: hidden; }
+.bento-tile:active { transform: scale(.98); }
+.bento-tile .bt { font-weight: 700; font-size: 18px; line-height: 1.15; position: relative; }
+.bento-tile .bs { font-size: 12.5px; line-height: 1.35; opacity: .9; margin-top: 4px; position: relative; }
+.scan-tile { background: #0B6E5B; }
+.file-tile { background: #EE5A2F; }
+.scan-art { position: absolute; left: 50%; top: 14px; width: 62px; height: 76px; transform: translateX(-50%); }
+.scan-art .sheet { position: absolute; inset: 0; background: #fff; border-radius: 6px; padding: 10px 9px; display: flex; flex-direction: column; gap: 5px; box-shadow: 0 8px 18px rgba(0,0,0,.2); }
+.scan-art .sheet i { display: block; height: 4px; border-radius: 2px; background: #CFE3DD; }
+.scan-art .sheet i:first-child { height: 6px; background: #0B6E5B; }
+.scan-art .beam { position: absolute; left: -10px; right: -10px; top: 0; height: 3px; border-radius: 2px; background: #7CFFD9; box-shadow: 0 0 14px 4px rgba(124,255,217,.6); animation: scanbeam 2.6s ease-in-out infinite; }
+@keyframes scanbeam { 0%, 100% { top: 6%; } 50% { top: 90%; } }
+.file-fan { position: absolute; left: 50%; top: 20px; width: 120px; height: 80px; transform: translateX(-50%); }
+.file-fan span { position: absolute; top: 0; width: 46px; height: 60px; border-radius: 7px; background: #fff; display: grid; place-items: center; font-weight: 800; font-size: 12px; box-shadow: 0 8px 18px rgba(0,0,0,.18); }
+.file-fan span:nth-child(1) { left: 4px; transform: rotate(-14deg); color: #C2410C; }
+.file-fan span:nth-child(2) { left: 37px; top: -6px; color: #2341E6; z-index: 1; }
+.file-fan span:nth-child(3) { left: 70px; transform: rotate(14deg); color: #B42318; }
+.scan .scan-empty .file-fan { position: relative; left: auto; top: 6px; transform: none; margin: 0 auto 14px; }
+.scan .scan-empty .file-fan span { background: var(--surface); border: 1px solid var(--line); }
+.file-badge { width: 46px; height: 54px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; font-size: 13px; flex: none; }
+@media (min-width: 640px) { .bento-tile { min-height: 220px; } .home2 .hello h2 { font-size: 32px; } .ask-chips { flex-wrap: wrap; overflow: visible; margin: -4px 0 0; padding: 0; } }
+@media (prefers-reduced-motion: reduce) { .scan-art .beam { animation: none; top: 45%; } }

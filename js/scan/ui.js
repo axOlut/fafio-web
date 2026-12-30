@@ -1,7 +1,8 @@
-// Écran « Scanner un document » : photo ou image → recadrage aux 4 coins → filtre → PDF ou images JPG.
+// Écran « Scanner un document » : photo ou image → recadrage aux 4 coins → filtre → PDF, Word ou images JPG.
 // Gratuit et entièrement sur l'appareil (fonctionne hors ligne).
 import { loadImage, detectCorners, warp, rotate, applyFilter, FILTERS } from "./engine.js";
 import { toPdf } from "../export/pdf.js";
+import { imagesToDocx } from "../file/convert.js";
 
 // Pages gardées le temps de la session (on peut aller voir un autre écran et revenir)
 const state = { pages: [], filter: "document", format: "PDF" };
@@ -140,8 +141,8 @@ export function scanScreen(ui) {
                         i > 0 ? h("button", { class: "icon-btn", "aria-label": s("scan_move_up"), onClick: () => { P.splice(i - 1, 0, P.splice(i, 1)[0]); draw(); } }, icon("up")) : null,
                         h("button", { class: "icon-btn", "aria-label": s("delete"), onClick: () => { P.splice(i, 1); draw(); } }, icon("delete"))));
             }));
-            const fmts = h("div", { class: "chips" }, ["PDF", "JPG"].map((f) => h("button", { class: "chip" + (state.format === f ? " on" : ""),
-                onClick: () => { state.format = f; draw(); } }, f === "PDF" ? "PDF" : s("scan_jpg"))));
+            const fmts = h("div", { class: "chips" }, ["PDF", "DOCX", "JPG"].map((f) => h("button", { class: "chip" + (state.format === f ? " on" : ""),
+                onClick: () => { state.format = f; draw(); } }, f === "PDF" ? "PDF" : f === "DOCX" ? "Word" : s("scan_jpg"))));
             body.push(
                 h("div", { class: "title-m" }, s("scan_filter")), filters,
                 grid, add,
@@ -165,6 +166,10 @@ export function scanScreen(ui) {
             const sizes = views.map((cv) => [595, Math.round(595 * cv.height / cv.width)]);
             const bytes = await toPdf({ pages: views, w: 595, h: 842, sizes }, base, 0.85);
             return [new File([bytes], base + ".pdf", { type: "application/pdf" })];
+        }
+        if (state.format === "DOCX") {
+            const blob = await imagesToDocx(views);
+            return [new File([blob], base + ".docx", { type: blob.type })];
         }
         const list = [];
         for (let i = 0; i < views.length; i++) {

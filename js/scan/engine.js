@@ -167,7 +167,67 @@ export function rotate(cv) {
     return out;
 }
 
-export const FILTERS = ["original", "document", "gray"];
+export const FILTERS = ["original", "auto", "noshadow", "document", "gray", "bright", "ink"];
+
+/** Fond du papier estimé couleur par couleur (calculé en petit puis agrandi : rapide même sur une grande photo). */
+function paperOf(cv) {
+    const W = cv.width, H = cv.height;
+    const k = Math.min(1, 220 / Math.max(W, H));
+    const sw = Math.max(8, Math.round(W * k)), sh = Math.max(8, Math.round(H * k));
+    const small = document.createElement("canvas");
+    small.width = sw; small.height = sh;
+    const sc = small.getContext("2d", { willReadFrequently: true });
+    sc.drawImage(cv, 0, 0, sw, sh);
+    const im = sc.getImageData(0, 0, sw, sh);
+    const n = sw * sh, r = Math.max(3, Math.round(Math.max(sw, sh) / 30));
+    for (let ch = 0; ch < 3; ch++) {
+        const g = new Float32Array(n);
+        // Maximum local d'abord (le papier est le plus clair), puis moyenne : le texte ne « salit » pas le fond
+        for (let i = 0; i < n; i++) g[i] = im.data[i * 4 + ch];
+        const mx = new Float32Array(n);
+        for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+            let m = 0;
+            for (let dy = -2; dy <= 2; dy++) { const yy = Math.min(sh - 1, Math.max(0, y + dy)); for (let dx = -2; dx <= 2; dx++) { const xx = Math.min(sw - 1, Math.max(0, x + dx)); if (g[yy * sw + xx] > m) m = g[yy * sw + xx]; } }
+            mx[y * sw + x] = m;
+        }
+        const b = boxMean(mx, sw, sh, r);
+        for (let i = 0; i < n; i++) im.data[i * 4 + ch] = b[i];
+    }
+    sc.putImageData(im, 0, 0);
+    const big = document.createElement("canvas");
+    big.width = W; big.height = H;
+    const bc = big.getContext("2d", { willReadFrequently: true });
+    bc.imageSmoothingQuality = "high";
+    bc.drawImage(small, 0, 0, W, H);
+    return bc.getImageData(0, 0, W, H).data;
+}
+
+/** Filtres en couleur : sans ombre, auto (couleurs nettes), lumineux. */
+function colorFilter(cv, filter) {
+    const W = cv.width, H = cv.height;
+    const out = document.createElement("canvas");
+    out.width = W; out.height = H;
+    const c = out.getContext("2d", { willReadFrequently: true });
+    c.drawImage(cv, 0, 0);
+    const img = c.getImageData(0, 0, W, H);
+    const p = img.data, n = W * H;
+    const bg = filter === "bright" ? null : paperOf(cv);
+    const cl = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+    for (let i = 0; i < n; i++) {
+        let r = p[i * 4], g = p[i * 4 + 1], b = p[i * 4 + 2];
+        if (bg) { r = cl(r / Math.max(1, bg[i * 4]) * 255); g = cl(g / Math.max(1, bg[i * 4 + 1]) * 255); b = cl(b / Math.max(1, bg[i * 4 + 2]) * 255); }
+        if (filter === "auto") {
+            r = cl((r - 35) * 1.16); g = cl((g - 35) * 1.16); b = cl((b - 35) * 1.16);
+            const l = 0.299 * r + 0.587 * g + 0.114 * b;
+            r = cl(l + (r - l) * 1.35); g = cl(l + (g - l) * 1.35); b = cl(l + (b - l) * 1.35);
+        } else if (filter === "bright") {
+            r = cl(r * 1.12 + 22); g = cl(g * 1.12 + 22); b = cl(b * 1.12 + 22);
+        }
+        p[i * 4] = r; p[i * 4 + 1] = g; p[i * 4 + 2] = b;
+    }
+    c.putImageData(img, 0, 0);
+    return out;
+}
 
 /**
  * Filtres : « original » (couleurs, légèrement éclaircies), « document » (noir et blanc net, ombres
@@ -180,6 +240,7 @@ export function applyFilter(cv, filter) {
     const c = out.getContext("2d", { willReadFrequently: true });
     c.drawImage(cv, 0, 0);
     if (filter === "original") return out;
+    if (filter === "auto" || filter === "noshadow" || filter === "bright") return colorFilter(cv, filter);
     const img = c.getImageData(0, 0, W, H);
     const p = img.data, n = W * H;
     const g = new Float32Array(n);
@@ -192,6 +253,10 @@ export function applyFilter(cv, filter) {
         if (filter === "document") {
             // Courbe en S très raide : texte noir, papier blanc, sans les « trous » d'un seuil brutal
             v = 255 / (1 + Math.exp(-(v - 200) / 9));
+        } else if (filter === "ink") {
+            // Économie d'encre : texte gris foncé, fond blanc pur, aucun aplat sombre
+            v = 255 / (1 + Math.exp(-(v - 190) / 14));
+            v = 255 - (255 - v) * 0.62;
         } else {
             v = Math.max(0, Math.min(255, (v - 60) * 255 / 185));
         }

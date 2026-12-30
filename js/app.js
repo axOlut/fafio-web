@@ -19,6 +19,7 @@ import { exportFile, preview, sections, fileName, EXT, MIME } from "./export/exp
 import { css } from "./export/canvasutil.js";
 import { ensureFont } from "./export/fonts.js";
 import { scanScreen } from "./scan/ui.js";
+import { fileScreen } from "./file/ui.js";
 import { hintOf } from "./forms/hints.js";
 
 const VERSION = "1.0.0";
@@ -100,11 +101,12 @@ function sidebar() {
     const item = (path, ic, label, color) => h("a", { class: "side-item" + (cur === path || cur.startsWith(path + "/") ? " on" : ""), href: "#/" + path },
         h("span", { class: "side-ic", style: color ? { color } : null }, icon(ic)), h("span", {}, label));
     return h("nav", { class: "side", "aria-label": "FAFIO" },
-        h("a", { class: "side-brand", href: "#/home" }, h("img", { src: "img/logo_fafio.png", alt: "" }),
+        h("a", { class: "side-brand", href: "#/home" },
             h("div", {}, h("div", { class: "name" }, "FAFIO"), h("div", { class: "small muted" }, s("tagline")))),
         item("home", "report", s("side_home")),
         item("documents", "folder", s("my_documents")),
         item("scan", "scan", s("scan_title")),
+        item("file", "file", s("file_title")),
         h("div", { class: "side-label" }, s("what_to_create")),
         MODULES.map((m) => item("module/" + m.id, m.icon, s("mod_" + MOD_STR[m.id]), ACCENT[m.id])),
         h("div", { class: "side-grow" }),
@@ -224,26 +226,67 @@ function installTip() {
     return tip;
 }
 
+// Idée tapée sur l'accueil → type de document le plus probable
+const IDEA_MATCH = [
+    [/\bcv\b|curriculum|resume\b|سيرة/i, "cv"], [/motivation|cover letter/i, "motivation"], [/m[ée]moire|thesis|مذكرة/i, "memoire"],
+    [/stage|internship|تدريب/i, "stage"], [/\btpe\b/i, "tpe"], [/\btp\b|travaux pratiques|lab report/i, "tp"], [/pitch/i, "pitch"],
+    [/expos[ée]|pr[ée]sentation|powerpoint|diapo|slides?|عرض/i, "expose"], [/r[ée]union|compte[- ]rendu|proc[eè]s[- ]verbal|minutes|meeting|اجتماع/i, "reunion"],
+    [/attestation|certificate|شهادة/i, "attestation"], [/note de service|memo\b/i, "note"], [/questionnaire|sondage|survey|استبيان/i, "questionnaire"],
+    [/graphique|courbe|diagramme|chart|graph/i, "graphique"], [/tableau|table\b|جدول/i, "tableau"], [/fiche|sheet/i, "fiche"],
+    [/lettre|demande|courrier|letter|رسالة|طلب/i, "lettre"], [/rapport|report|تقرير/i, "activites"],
+];
+const PICK_TYPES = ["cv", "lettre", "stage", "expose", "memoire", "reunion", "tp", "tpe", "motivation", "attestation", "note", "activites", "pitch", "questionnaire", "fiche", "graphique", "tableau"];
+/** Réglages à passer au formulaire qui s'ouvre (texte de l'idée, fichier à reprendre). */
+let fillPreset = null;
+
+async function newDraftWith(type, preset) {
+    const d = { id: Drafts.newId(), typeId: type.id, name: "", data: blank(type, lang), created: Date.now() };
+    await Drafts.save(d);
+    fillPreset = preset ? { id: d.id, ...preset } : null;
+    go("form/" + d.id);
+}
+
+function startFromIdea(text, type) {
+    if (!type && text) for (const [re, id] of IDEA_MATCH) if (re.test(text)) { type = typeById(id); break; }
+    if (!type) {
+        return choiceDialog(s("ask_pick"), PICK_TYPES.map(typeById).filter(Boolean).map((t) => [t.id, tr(t.title)]), null, (id) => startFromIdea(text, typeById(id)));
+    }
+    return newDraftWith(type, text ? { text, files: [], mode: IDEA_RULE[type.id] ? "idea" : "info", replace: false } : null);
+}
+
 function home() {
+    const hr = new Date().getHours();
+    const ask = h("textarea", { class: "ask-input", rows: 2, dir: "auto", placeholder: s("ask_ph"), "aria-label": s("ask_ph") });
+    const create = () => { const t = ask.value.trim(); if (!t) { ask.focus(); return; } startFromIdea(t); };
+    ask.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); create(); } });
+    const quick = ["cv", "stage", "expose", "lettre", "memoire", "reunion"].map(typeById).filter(Boolean)
+        .map((t) => h("button", { class: "chip", onClick: () => startFromIdea(ask.value.trim(), t) }, tr(t.title)));
     const grid = h("div", { class: "grid" }, MODULES.map((m) => h("button", { class: "tile", onClick: () => go("module/" + m.id) },
         h("div", { class: "bubble", style: { background: ACCENT[m.id] + "1F", color: ACCENT[m.id] } }, icon(m.icon)),
         h("div", {}, h("div", { class: "t" }, s("mod_" + MOD_STR[m.id])), h("div", { class: "small muted" }, s("mod_" + MOD_STR[m.id] + "_sub"))))));
-    mount(h("div", { class: "screen" }, h("div", { class: "scroll stack" },
+    const line = (w) => h("i", { style: { width: w } });
+    mount(h("div", { class: "screen" }, h("div", { class: "scroll stack home2" },
         h("div", { class: "brandbar" },
-            h("img", { src: "img/logo_fafio.png", alt: "" }),
-            h("div", { class: "grow" }, h("div", { class: "name" }, "FAFIO"), h("div", { class: "small muted" }, s("tagline"))),
+            h("div", { class: "grow" }, h("div", { class: "name" }, "FAFIO")),
             creditChip(),
             h("button", { class: "icon-btn", "aria-label": s("settings"), onClick: () => go("settings") }, icon("settings"))),
         installTip(),
         referralBanner(),
-        h("div", { class: "hero" }, h("h2", {}, s("hero_hello")), h("p", {}, s("hero_text"))),
+        h("div", { class: "hello" }, h("div", { class: "muted" }, s(hr >= 4 && hr < 18 ? "home_morning" : "home_evening")), h("h2", {}, s("home_title"))),
+        h("div", { class: "ask-card" }, ask,
+            h("div", { class: "ask-row" }, micButton(ask, { s, lang, toast, onDone: null }), h("span", { class: "grow" }),
+                h("button", { class: "ask-go", onClick: create }, s("ask_go"), h("span", { class: "flip", "aria-hidden": "true" }, icon("back"))))),
+        h("div", { class: "chips ask-chips" }, quick),
+        h("div", { class: "bento" },
+            h("button", { class: "bento-tile scan-tile", onClick: () => go("scan") },
+                h("span", { class: "scan-art", "aria-hidden": "true" }, h("span", { class: "sheet" }, line("55%"), line("90%"), line("80%"), line("90%"), line("60%")), h("span", { class: "beam" })),
+                h("span", { class: "bt" }, s("scan_title")), h("span", { class: "bs" }, s("scan_sub"))),
+            h("button", { class: "bento-tile file-tile", onClick: () => go("file") },
+                h("span", { class: "file-fan", "aria-hidden": "true" }, h("span", {}, "PPT"), h("span", {}, "W"), h("span", {}, "PDF")),
+                h("span", { class: "bt" }, s("file_title")), h("span", { class: "bs" }, s("file_sub")))),
         h("button", { class: "list-item", onClick: () => go("documents") },
             h("div", { class: "bubble", style: { background: "var(--primary-soft)", color: "var(--on-primary-soft)" } }, icon("folder")),
             h("div", { class: "grow" }, h("div", { class: "title-m" }, s("my_documents")), h("div", { class: "small muted" }, s("my_documents_sub"))),
-            icon("chevron", "chev")),
-        h("button", { class: "list-item", onClick: () => go("scan") },
-            h("div", { class: "bubble", style: { background: "#0E9F6E1F", color: "#0E9F6E" } }, icon("scan")),
-            h("div", { class: "grow" }, h("div", { class: "title-m" }, s("scan_title")), h("div", { class: "small muted" }, s("scan_sub"))),
             icon("chevron", "chev")),
         h("div", { class: "title-l" }, s("what_to_create")),
         grid)));
@@ -263,11 +306,7 @@ function moduleScreen(id) {
         h("div", { class: "scroll stack" }, h("div", { class: "muted" }, s("choose_doc_type")), list)));
 }
 
-async function startDraft(type) {
-    const d = { id: Drafts.newId(), typeId: type.id, name: "", data: blank(type, lang), created: Date.now() };
-    await Drafts.save(d);
-    go("form/" + d.id);
-}
+async function startDraft(type) { return newDraftWith(type, null); }
 
 /** Mes documents : appui long (ou case à cocher) pour sélectionner plusieurs documents, puis supprimer ou exporter. */
 async function documents(keep) {
@@ -713,10 +752,11 @@ async function formScreen(id) {
         return n;
     }
 
-    function fillDialog() {
+    function fillDialog(preset) {
+        if (!preset || !preset.mode) preset = null; // appelé aussi comme gestionnaire de clic
         if (!Pro.online()) { toast(s("pro_offline")); return; }
         const rule = IDEA_RULE[type.id] || "";
-        let mode = "info", level = "lycee", length = "moyen";
+        let mode = preset && preset.mode === "idea" && rule ? "idea" : "info", level = "lycee", length = "moyen";
         const files = [];
         const back = h("div", { class: "dialog-back" });
         const close = () => back.remove();
@@ -822,6 +862,12 @@ async function formScreen(id) {
                 else err.textContent = s("ai_error", e.message);
             }
         });
+        if (preset) {
+            text.value = preset.text || "";
+            files.push(...(preset.files || []).slice(0, 4));
+            drawChips();
+            replace.checked = !!preset.replace;
+        }
         drawGo();
         back.appendChild(h("div", { class: "dialog wide", role: "dialog" }, h("h3", {}, s("fill_title")), body,
             h("div", { class: "actions" }, h("button", { onClick: close }, s("cancel")), go)));
@@ -1224,6 +1270,7 @@ async function formScreen(id) {
             clearTimeout(timer); await persist(); swap("preview/" + id);
         } }, icon("eye"), s("preview_export"))));
     mount(root);
+    if (fillPreset && fillPreset.id === id) { const p = fillPreset; fillPreset = null; fillDialog(p); }
     leaveHook = () => { clearTimeout(timer); return persist(); };
 }
 
@@ -1855,6 +1902,7 @@ async function route() {
         case "module": return moduleScreen(arg);
         case "documents": return documents();
         case "scan": return scanScreen({ h, s, icon, topbar, toast, mount, go, confirm: confirmDialog });
+        case "file": return fileScreen({ h, s, tr, icon, topbar, toast, mount, go, typeById, editAs: (t, p) => newDraftWith(t, p) });
         case "form": return formScreen(arg);
         case "preview": return previewScreen(arg);
         case "settings": return settings();
