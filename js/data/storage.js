@@ -37,8 +37,10 @@ async function tx(store, mode, fn) {
 export const Drafts = {
     async list() {
         const all = (await tx("drafts", "readonly", (s) => s.getAll())) || [];
-        return all.sort((a, b) => b.updated - a.updated);
+        return all.filter((d) => d.typeId !== "_file").sort((a, b) => b.updated - a.updated);
     },
+    /** Tous les brouillons, y compris les fichiers ouverts dans l'éditeur (typeId « _file »). */
+    async all() { return (await tx("drafts", "readonly", (s) => s.getAll())) || []; },
     get: (id) => tx("drafts", "readonly", (s) => s.get(id)),
     async save(draft) {
         draft.updated = Date.now();

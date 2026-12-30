@@ -20,6 +20,8 @@ import { css } from "./export/canvasutil.js";
 import { ensureFont } from "./export/fonts.js";
 import { scanScreen } from "./scan/ui.js";
 import { fileScreen } from "./file/ui.js";
+import { openEditor } from "./editor/editor.js";
+import { docxToHtml } from "./editor/docx-read.js";
 import { hintOf } from "./forms/hints.js";
 
 const VERSION = "1.0.0";
@@ -1286,6 +1288,72 @@ function checkBox(type, data, id) {
         h("button", { class: "btn soft", style: { marginTop: "6px" }, onClick: () => swap("form/" + id) }, s("check_fix")));
 }
 
+/** Enregistrement d'un fichier fait dans l'éditeur : partage sur téléphone, téléchargement sinon. */
+async function deliverBlob(blob, name) {
+    const f = new File([blob], name, { type: blob.type });
+    if (/android|iphone|ipad/i.test(navigator.userAgent) && navigator.canShare && navigator.canShare({ files: [f] })) {
+        try { await navigator.share({ files: [f], title: name }); return; } catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    const url = URL.createObjectURL(f);
+    const a = h("a", { href: url, download: name });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast(s("file_saved"));
+}
+
+/** Un Word ouvert depuis « Modifier un fichier » → session d'édition (gardée comme brouillon caché). */
+async function openDocxFile(file, bytes) {
+    const r = await docxToHtml(bytes);
+    const d = { id: Drafts.newId(), typeId: "_file", name: file.name, data: {}, created: Date.now(),
+        edited: { html: r.html, page: r.page, font: r.font, lost: r.lost > 0 || r.hasHeaders } };
+    await Drafts.save(d);
+    go("edit/" + d.id);
+}
+async function recentFile() {
+    const all = await Drafts.all();
+    return all.filter((d) => d.typeId === "_file").sort((a, b) => b.updated - a.updated)[0] || null;
+}
+
+/** Éditeur « mini Word » : un fichier ouvert, ou un document FAFIO à retoucher librement. */
+async function editScreen(id) {
+    const d = await Drafts.get(id);
+    if (!d) return go("home");
+    const fafio = d.typeId !== "_file";
+    const type = fafio ? typeById(d.typeId) : null;
+    if (fafio && !type) return go("home");
+    const host = h("div", { class: "ed-host" });
+    mount(h("div", { class: "screen" }, host));
+    if (!d.edited) {
+        host.replaceChildren(h("div", { class: "scan-empty" }, h("div", { class: "spinner" }), h("div", { class: "muted" }, s("generating"))));
+        try {
+            const blob = await exportFile(type, d.data, lang, "DOCX", {});
+            const r = await docxToHtml(new Uint8Array(await blob.arrayBuffer()));
+            d.edited = { html: r.html, page: r.page, font: r.font };
+            await Drafts.save(d);
+        } catch (e) { console.error(e); toast(s("export_error")); return go("preview/" + id); }
+    }
+    const name = fafio ? fileName(type, d.data, lang, "DOCX") : d.name;
+    openEditor(host, {
+        s, toast, name,
+        html: d.edited.html, page: d.edited.page, font: d.edited.font,
+        notice: fafio ? s("ed_from_form") : d.edited.lost ? s("ed_lost") : null,
+        mark: fafio ? s("made_with") : null,
+        onBack: () => go(fafio ? "preview/" + id : "file"),
+        onChange: async (st) => { d.edited = { ...d.edited, html: st.html, page: st.page }; await Drafts.save(d); },
+        gate: async (fmt, pages) => {
+            if (!fafio || fmt === "PDF") return true;
+            if (!Pro.online()) { toast(s("pro_offline")); return false; }
+            try {
+                const r = await Pro.spend(id, Pro.costOf(type, pages, false));
+                if (r.ok) { if (r.charged) toast(s("credits_spent", r.charged, r.credits)); return true; }
+                await creditsDialog(r.need, r.credits);
+                return false;
+            } catch (e) { toast(s("net_error", e.message)); return false; }
+        },
+        onSave: (blob, fname) => deliverBlob(blob, fname),
+    });
+}
+
 async function previewScreen(id) {
     const draft = await Drafts.get(id);
     const type = draft && typeById(draft.typeId);
@@ -1481,6 +1549,9 @@ async function previewScreen(id) {
             h("div", { class: "row" },
                 h("button", { class: "btn", onClick: save }, icon("download"), s("save_to_phone")),
                 h("button", { class: "btn soft", onClick: share }, icon("share"), s("share"))),
+            type.formats.includes("DOCX") ? h("div", { class: "row", style: { marginTop: "8px" } },
+                h("button", { class: "btn soft", style: { flex: 1 }, onClick: async () => { await Drafts.save(draft); go("edit/" + id); } }, icon("edit"), s(draft.edited ? "ed_resume" : "ed_direct")),
+                draft.edited ? h("button", { class: "btn ghost", onClick: async () => { delete draft.edited; await Drafts.save(draft); go("edit/" + id); } }, s("ed_restart")) : null) : null,
             h("button", { class: "btn ghost", style: { width: "100%", marginTop: "8px" }, onClick: saveDraft }, s("save_only")),
             h("button", { class: "btn ghost", style: { width: "100%" }, onClick: async () => {
                 // Copie de sécurité du document (texte et images) : à garder dans WhatsApp, Drive…
@@ -1902,7 +1973,8 @@ async function route() {
         case "module": return moduleScreen(arg);
         case "documents": return documents();
         case "scan": return scanScreen({ h, s, icon, topbar, toast, mount, go, confirm: confirmDialog });
-        case "file": return fileScreen({ h, s, tr, icon, topbar, toast, mount, go, typeById, editAs: (t, p) => newDraftWith(t, p) });
+        case "edit": return editScreen(arg);
+        case "file": return fileScreen({ h, s, tr, icon, topbar, toast, mount, go, typeById, editAs: (t, p) => newDraftWith(t, p), openDocx: openDocxFile, recent: recentFile });
         case "form": return formScreen(arg);
         case "preview": return previewScreen(arg);
         case "settings": return settings();

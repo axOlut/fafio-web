@@ -175,6 +175,11 @@ export function fileScreen(ui) {
                 h("h2", {}, s("file_title")),
                 h("p", { class: "muted" }, s("file_intro"))),
                 h("button", { class: "btn", onClick: pick }, icon("folder"), s("file_pick")));
+            ui.recent().then((d) => {
+                if (!d || current) return;
+                const card = action("file", "#2341E6", s("ed_resume_file", d.name), new Date(d.updated).toLocaleString(), () => go("edit/" + d.id));
+                document.querySelector(".scan")?.appendChild(card);
+            });
         } else {
             const [tag, bg, fg] = BADGE[current.kind];
             const kb = current.file.size / 1024;
@@ -184,7 +189,8 @@ export function fileScreen(ui) {
                     h("div", { class: "grow", style: { minWidth: 0 } },
                         h("div", { class: "title-m", style: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, current.file.name),
                         h("div", { class: "small muted" }, kb > 1024 ? (kb / 1024).toFixed(1) + " Mo" : Math.max(1, Math.round(kb)) + " Ko"))),
-                action("edit", "#2341E6", s("file_edit"), s("file_edit_sub"), editAs),
+                current.kind === "docx" ? action("edit", "#2341E6", s("file_open_edit"), s("file_open_edit_sub"), () => run(null, () => ui.openDocx(current.file, current.bytes))) : null,
+                action(current.kind === "docx" ? "report" : "edit", current.kind === "docx" ? "#7C3AED" : "#2341E6", s("file_edit"), s("file_edit_sub"), editAs),
                 current.kind !== "docx" && current.kind !== "pptx" ? action("download", "#0B6E5B", s("file_convert"), s("file_convert_sub"), convertDialog) : null,
                 current.kind !== "img" ? action("photo", "#EE5A2F", s("file_extract"), s("file_extract_sub"), extract) : null,
                 h("button", { class: "btn ghost", onClick: pick }, s("file_change")));
