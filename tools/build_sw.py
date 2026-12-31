@@ -31,13 +31,16 @@ const REST = {json.dumps(rest, indent=0)};
 // l'installation du service worker, donc l'installation de l'application.
 const keep = (c, list) => Promise.allSettled(list.map((f) => c.add(new Request(f, {{ cache: "reload" }}))));
 
+// La nouvelle version prend la main tout de suite, même sur une connexion lente :
+// on n'attend pas le téléchargement des fichiers, la copie hors ligne se remplit ensuite en arrière-plan.
 self.addEventListener("install", (e) => {{
-    e.waitUntil(caches.open(CACHE).then((c) => keep(c, CORE)).then(() => self.skipWaiting()));
+    self.skipWaiting();
+    e.waitUntil(caches.open(CACHE).then((c) => keep(c, ["./", "index.html"])));
 }});
 
 self.addEventListener("activate", (e) => {{
-    e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
-    caches.open(CACHE).then((c) => keep(c, REST));
+    e.waitUntil(self.clients.claim().then(() => caches.keys()).then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
+    caches.open(CACHE).then((c) => keep(c, CORE).then(() => keep(c, REST)));
 }});
 
 // Réseau d'abord (la dernière version s'affiche dès qu'il y a Internet), copie locale si hors ligne.
