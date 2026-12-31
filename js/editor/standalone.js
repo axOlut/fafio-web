@@ -2,6 +2,8 @@
 // donne le fichier à ouvrir, enregistre les retouches, écrit les fichiers et gère les crédits.
 import { openEditor } from "./editor.js";
 import { docxToHtml } from "./docx-read.js";
+import { openPdfEditor } from "./pdf-edit.js";
+import { openPptxEditor } from "./pptx-edit.js";
 import STR from "../i18n.js";
 
 const A = window.FafioAndroid;
@@ -24,6 +26,22 @@ const blobToB64 = (blob) => new Promise((res, rej) => { const r = new FileReader
 
 async function start() {
     const app = document.getElementById("app");
+    const kind = init.kind || "docx";
+    if (kind === "pdf" || kind === "pptx") {
+        // PDF et PowerPoint : lecteur-éditeur (le fichier d'origine reste dans l'application)
+        const open = kind === "pdf" ? openPdfEditor : openPptxEditor;
+        const ed = await open(app, {
+            s, name: init.name, bytes: b64ToBytes(A.src()), state: init.state ? JSON.parse(init.state) : null,
+            notice: s(kind === "pdf" ? "pdf_notice" : "pptx_notice"),
+            toast: (m) => A.toast(m),
+            onBack: () => A.back(),
+            onChange: (st) => A.autosave(JSON.stringify(st)),
+            onSave: async (blob, name) => { A.save(name, blob.type, await blobToB64(blob)); },
+            onToWord: (html, name) => A.openWord(name, JSON.stringify({ html, page: { w: 794, h: 1123, top: 76, right: 76, bottom: 76, left: 76 }, font: "Arial" })),
+        });
+        window.__flush = () => { ed.flush(); A.back(); };
+        return;
+    }
     let state = init.state ? JSON.parse(init.state) : null;
     if (!state) {
         const r = await docxToHtml(b64ToBytes(A.docx()));
