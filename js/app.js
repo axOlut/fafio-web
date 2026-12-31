@@ -22,6 +22,8 @@ import { scanScreen } from "./scan/ui.js";
 import { fileScreen } from "./file/ui.js";
 import { openEditor } from "./editor/editor.js";
 import { docxToHtml } from "./editor/docx-read.js";
+import { openPdfEditor } from "./editor/pdf-edit.js";
+import { openPptxEditor } from "./editor/pptx-edit.js";
 import { hintOf } from "./forms/hints.js";
 
 const VERSION = "1.0.0";
@@ -1375,6 +1377,18 @@ async function openDocxFile(file, bytes) {
     await Drafts.save(d);
     go("edit/" + d.id);
 }
+/** PDF ou PowerPoint ouvert dans le lecteur-éditeur (le fichier d'origine est gardé avec les retouches). */
+async function openOtherFile(file, bytes, kind) {
+    const d = { id: Drafts.newId(), typeId: "_file", name: file.name, data: {}, created: Date.now(), edited: { kind, src: bytes, state: null } };
+    await Drafts.save(d);
+    go("edit/" + d.id);
+}
+/** Texte reconstitué (PDF → Word) ouvert dans l'éditeur « comme Word ». */
+async function openHtmlAsWord(html, name) {
+    const d = { id: Drafts.newId(), typeId: "_file", name, data: {}, created: Date.now(), edited: { html, page: { w: 794, h: 1123, top: 76, right: 76, bottom: 76, left: 76 }, font: "Arial" } };
+    await Drafts.save(d);
+    go("edit/" + d.id);
+}
 async function recentFile() {
     const all = await Drafts.all();
     return all.filter((d) => d.typeId === "_file").sort((a, b) => b.updated - a.updated)[0] || null;
@@ -1389,6 +1403,21 @@ async function editScreen(id) {
     if (fafio && !type) return go("home");
     const host = h("div", { class: "ed-host" });
     mount(h("div", { class: "screen" }, host));
+    if (d.edited && (d.edited.kind === "pdf" || d.edited.kind === "pptx")) {
+        host.replaceChildren(h("div", { class: "scan-empty" }, h("div", { class: "spinner" }), h("div", { class: "muted" }, s("file_working"))));
+        const open = d.edited.kind === "pdf" ? openPdfEditor : openPptxEditor;
+        try {
+            await open(host, {
+                s, toast, name: d.name, bytes: new Uint8Array(d.edited.src), state: d.edited.state,
+                notice: s(d.edited.kind === "pdf" ? "pdf_notice" : "pptx_notice"),
+                onBack: () => go("file"),
+                onChange: async (st) => { d.edited = { ...d.edited, state: st }; await Drafts.save(d); },
+                onSave: (blob, fname) => deliverBlob(blob, fname),
+                onToWord: (html, fname) => openHtmlAsWord(html, fname),
+            });
+        } catch (e) { console.error(e); toast(s("file_bad")); go("file"); }
+        return;
+    }
     if (!d.edited) {
         host.replaceChildren(h("div", { class: "scan-empty" }, h("div", { class: "spinner" }), h("div", { class: "muted" }, s("generating"))));
         try {
@@ -2062,7 +2091,7 @@ async function route() {
         case "documents": return documents();
         case "scan": return scanScreen({ h, s, icon, topbar, toast, mount, go, confirm: confirmDialog });
         case "edit": return editScreen(arg);
-        case "file": return fileScreen({ h, s, tr, icon, topbar, toast, mount, go, typeById, editAs: (t, p) => newDraftWith(t, p), openDocx: openDocxFile, recent: recentFile });
+        case "file": return fileScreen({ h, s, tr, icon, topbar, toast, mount, go, typeById, editAs: (t, p) => newDraftWith(t, p), openDocx: openDocxFile, openOther: openOtherFile, recent: recentFile });
         case "form": return formScreen(arg);
         case "preview": return previewScreen(arg);
         case "settings": return settings();

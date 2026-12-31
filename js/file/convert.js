@@ -1,5 +1,5 @@
 // Outils de fichiers : lire un .docx / .pptx (archives zip), ouvrir un PDF, écrire un Word fait d'images.
-// Tout se passe sur l'appareil ; seul pdf.js est chargé à la demande (connexion nécessaire la première fois).
+// Tout se passe sur l'appareil, même hors ligne.
 import { makeZip } from "../export/zip.js";
 
 // ---------------------------------------------------------------- Lecture d'une archive zip
@@ -66,12 +66,12 @@ const unxml = (t) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quo
 
 // ---------------------------------------------------------------- PDF (pdf.js, chargé à la demande)
 
-const PDFJS = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/";
+// pdf.js est fourni avec FAFIO (js/vendor) : fonctionne hors ligne, sur le site comme dans l'application
 let pdfjs = null;
-async function lib() {
+export async function lib() {
     if (!pdfjs) {
-        pdfjs = await import(PDFJS + "pdf.min.mjs");
-        pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.mjs";
+        pdfjs = await import("../vendor/pdf.min.mjs");
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL("../vendor/pdf.worker.min.mjs", import.meta.url).href;
     }
     return pdfjs;
 }

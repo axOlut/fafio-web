@@ -1,5 +1,5 @@
 // Généré par tools/build_sw.py — garde FAFIO disponible hors ligne.
-const CACHE = "fafio-099cd18795";
+const CACHE = "fafio-7a52221a72";
 const CORE = [
 "./",
 "apple-touch-icon-precomposed.png",
@@ -35,6 +35,9 @@ const CORE = [
 "js/editor/docx-write.js",
 "js/editor/editor.js",
 "js/editor/paint.js",
+"js/editor/pdf-edit.js",
+"js/editor/pptx-edit.js",
+"js/editor/shell.js",
 "js/editor/standalone.js",
 "js/export/canvasutil.js",
 "js/export/chart.js",
@@ -65,6 +68,9 @@ const CORE = [
 "js/ui/rich.js",
 "js/ui/style.js",
 "js/util.js",
+"js/vendor/pdf-lib.esm.min.js",
+"js/vendor/pdf.min.mjs",
+"js/vendor/pdf.worker.min.mjs",
 "manifest.webmanifest"
 ];
 const REST = [
@@ -167,6 +173,8 @@ const REST = [
 "img/logo_fafio_full.jpg",
 "img/shot-narrow.png",
 "img/shot-wide.png",
+"js/vendor/LICENSE-pdf-lib.txt",
+"js/vendor/LICENSE-pdfjs.txt",
 "robots.txt",
 "sitemap.xml"
 ];

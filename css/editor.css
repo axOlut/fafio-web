@@ -52,3 +52,30 @@
 .ed-wait { position: fixed; inset: 0; z-index: 60; background: rgba(17, 24, 39, .35); display: flex; align-items: center; justify-content: center; gap: 10px; color: #fff; font-weight: 700; }
 .ed-btn:focus-visible, .ed-item:focus-visible, .ed-save:focus-visible, .ed-icon:focus-visible { outline: 3px solid #2341E6; outline-offset: 2px; }
 @media (min-width: 900px) { .ed-bar { justify-content: center; flex-wrap: wrap; } .ed-stage { padding: 24px; } }
+
+/* ---------- Lecteur-éditeur PDF et PowerPoint */
+.pe-pages { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-bottom: 24px; }
+.pe-box { position: relative; flex: none; }
+.pe-page { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #fff; box-shadow: 0 2px 12px rgba(17, 24, 39, .15); overflow: hidden; }
+.pe-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.pe-cover { position: absolute; background: #fff; pointer-events: none; }
+.pe-line { position: absolute; white-space: pre; color: transparent; caret-color: #2341E6; outline: none; border-radius: 2px; padding: 0 1px; margin-left: -1px; cursor: text; }
+.pe-line:hover { box-shadow: inset 0 0 0 1px rgba(35, 65, 230, .35); }
+.pe-line:focus, .pe-line.pe-sel { box-shadow: 0 0 0 2px #2341E6; background: rgba(35, 65, 230, .06); }
+.pe-line::selection, .pe-line *::selection { background: rgba(35, 65, 230, .35); color: transparent; }
+.pe-line.edited::selection, .pe-line.edited *::selection { color: inherit; }
+.pe-add { position: absolute; box-sizing: border-box; border: 1.5px dashed transparent; }
+.pe-add:hover, .pe-add.pe-sel, .pe-add:focus-within { border-color: #2341E6; }
+.pe-add img { width: 100%; height: 100%; display: block; object-fit: fill; }
+.pe-add-text { min-height: 100%; padding: 4px; outline: none; font: 16px Arial, sans-serif; color: #000; white-space: pre-wrap; word-break: break-word; }
+.pe-handle { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; border-radius: 50%; background: #2341E6; color: #fff; display: none; place-items: center; font-size: 15px; cursor: move; touch-action: none; }
+.pe-resize { position: absolute; right: -9px; bottom: -9px; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 3px solid #2341E6; display: none; cursor: nwse-resize; touch-action: none; }
+.pe-add.pe-sel .pe-handle, .pe-add:focus-within .pe-handle, .pe-add.pe-sel .pe-resize, .pe-add:focus-within .pe-resize, .ps-shape.pe-sel .pe-handle, .ps-shape.pe-sel .pe-resize { display: grid; }
+.ps-slide { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; background: #fff; box-shadow: 0 2px 12px rgba(17, 24, 39, .15); }
+.ps-bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.ps-shape { position: absolute; box-sizing: border-box; }
+.ps-shape.pe-sel { outline: 2px solid #2341E6; outline-offset: 1px; }
+.ps-text { width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; outline: none; overflow: visible; word-wrap: break-word; cursor: text; }
+.ps-text p { margin: 0; }
+.ps-shape img { width: 100%; height: 100%; display: block; pointer-events: none; }
+.ps-other { border: 1.5px dashed #B6BCCB; color: #8A91A3; font: 13px system-ui, sans-serif; display: grid; place-items: center; text-align: center; padding: 6px; background: rgba(255, 255, 255, .4); }
