@@ -15,7 +15,7 @@ import { CV_MOVABLE } from "./export/cv.js";
 import { columnsOn } from "./forms/science.js";
 import { Drafts, Images, Settings, backupOf, backupOfMany, restoreBackup, restoreAll } from "./data/storage.js";
 import { makeZip } from "./export/zip.js";
-import { exportFile, preview, sections, fileName, EXT, MIME } from "./export/exporter.js";
+import { exportFile, preview, sections, fileName, EXT, MIME, editablePages } from "./export/exporter.js";
 import { css } from "./export/canvasutil.js";
 import { ensureFont } from "./export/fonts.js";
 import { scanScreen } from "./scan/ui.js";
@@ -1418,6 +1418,33 @@ async function editScreen(id) {
         } catch (e) { console.error(e); toast(s("file_bad")); go("file"); }
         return;
     }
+    if (fafio && (!d.edited || d.edited.kind === "page")) {
+        // Document FAFIO : modifié sur son rendu exact (même apparence que l'aperçu et le PDF)
+        host.replaceChildren(h("div", { class: "scan-empty" }, h("div", { class: "spinner" }), h("div", { class: "muted" }, s("generating"))));
+        try {
+            const r = await editablePages(type, d.data, lang, 1.6);
+            await openPdfEditor(host, {
+                s, toast, name: fileName(type, d.data, lang, "PDF"),
+                doc: { pages: r.pages, w: r.w, h: r.h, texts: r.texts || [], rerender: (sc) => editablePages(type, d.data, lang, sc) },
+                state: d.edited && d.edited.state, mark: s("made_with"), notice: s("pe_doc_notice"),
+                onBack: () => go("preview/" + id),
+                onChange: async (st) => { d.edited = { kind: "page", state: st }; await Drafts.save(d); },
+                onSave: (blob, fname) => deliverBlob(blob, fname),
+                onToWord: type.formats.includes("DOCX") ? (html, fname) => openHtmlAsWord(html, fname) : null,
+                gate: async (fmt, pages) => {
+                    if (fmt !== "DOCX") return true;
+                    if (!Pro.online()) { toast(s("pro_offline")); return false; }
+                    try {
+                        const r2 = await Pro.spend(id, Pro.costOf(type, pages, false));
+                        if (r2.ok) { if (r2.charged) toast(s("credits_spent", r2.charged, r2.credits)); return true; }
+                        await creditsDialog(r2.need, r2.credits);
+                        return false;
+                    } catch (e) { toast(s("net_error", e.message)); return false; }
+                },
+            });
+        } catch (e) { console.error(e); toast(s("export_error")); go("preview/" + id); }
+        return;
+    }
     if (!d.edited) {
         host.replaceChildren(h("div", { class: "scan-empty" }, h("div", { class: "spinner" }), h("div", { class: "muted" }, s("generating"))));
         try {
@@ -1658,7 +1685,7 @@ async function previewScreen(id) {
         document.body.appendChild(back);
         return back;
     }
-    const canEdit = type.formats.includes("DOCX");
+    const canEdit = type.id !== "graphique";
     const openEdit = async () => { await Drafts.save(draft); go(canEdit ? "edit/" + id : "form/" + id); };
     const styleNodes = h("div", { class: "stack-s" }, tabs, styleBox);
     const downloadNodes = h("div", { class: "stack-s" }, checkBox(type, draft.data, id), h("div", { class: "title-m", style: { fontSize: "15px" } }, s("download_as")), chips, cleanRow, balance,

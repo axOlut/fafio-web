@@ -32,12 +32,14 @@ async function start() {
         const open = kind === "pdf" ? openPdfEditor : openPptxEditor;
         const ed = await open(app, {
             s, name: init.name, bytes: b64ToBytes(A.src()), state: init.state ? JSON.parse(init.state) : null,
-            notice: s(kind === "pdf" ? "pdf_notice" : "pptx_notice"),
+            notice: s(init.fafio ? "pe_doc_notice" : kind === "pdf" ? "pdf_notice" : "pptx_notice"),
             toast: (m) => A.toast(m),
             onBack: () => A.back(),
             onChange: (st) => A.autosave(JSON.stringify(st)),
             onSave: async (blob, name) => { A.save(name, blob.type, await blobToB64(blob)); },
-            onToWord: (html, name) => A.openWord(name, JSON.stringify({ html, page: { w: 794, h: 1123, top: 76, right: 76, bottom: 76, left: 76 }, font: "Arial" })),
+            onToWord: init.word === false ? null : (html, name) => A.openWord(name, JSON.stringify({ html, page: { w: 794, h: 1123, top: 76, right: 76, bottom: 76, left: 76 }, font: "Arial" })),
+            // Document FAFIO : le Word se paie en crédits, comme depuis l'aperçu
+            gate: (fmt, pages) => (init.fafio && fmt === "DOCX" ? new Promise((r) => { const id = ++seq; pending[id] = r; A.gate(fmt, pages, id); }) : true),
         });
         window.__flush = () => { ed.flush(); A.back(); };
         return;

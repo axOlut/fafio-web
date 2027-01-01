@@ -6,7 +6,7 @@ import { buildFrom, chartSpec } from "../forms/catalog.js";
 import { Form } from "../forms/model.js";
 import { themeFor, font as fontSpec, parseColor, tint } from "../forms/themes.js";
 import { renderChart } from "./chart.js";
-import { renderDoc, toPdf, cvPlace } from "./pdf.js";
+import { renderDoc, toPdf, cvPlace, withTextRecording } from "./pdf.js";
 import { CV_MOVABLE } from "./cv.js";
 import { ensureFont, fontBytes, assetBytes, assetText } from "./fonts.js";
 import { Images, imageRefs } from "../data/storage.js";
@@ -378,6 +378,14 @@ export async function exportFile(type, data, lang, format, opts = {}) {
     }
     return new Blob([bytes], { type: MIME[format] });
 }
+
+/** Pages dessinées avec la position de chaque texte : pour l'éditeur qui garde l'apparence exacte du document. */
+export async function editablePages(type, data, lang, scale = 1.6) {
+    const doc = await buildDoc(type, data, lang, false);
+    withTextRecording(true);
+    try { return await renderDoc(doc, scale); } finally { withTextRecording(false); }
+}
+export { stamp };
 
 /** Pages de l'aperçu (canevas). */
 export async function preview(type, data, lang) {

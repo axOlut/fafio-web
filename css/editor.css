@@ -79,3 +79,15 @@
 .ps-text p { margin: 0; }
 .ps-shape img { width: 100%; height: 100%; display: block; pointer-events: none; }
 .ps-other { border: 1.5px dashed #B6BCCB; color: #8A91A3; font: 13px system-ui, sans-serif; display: grid; place-items: center; text-align: center; padding: 6px; background: rgba(255, 255, 255, .4); }
+.pe-bg { position: absolute; inset: 0; background-size: cover; background-position: center; pointer-events: none; }
+.pe-line.edited span { color: var(--c, inherit); }
+.pe-add-shape { border: none !important; }
+.pe-add-shape.pe-sel, .pe-add-shape:hover { outline: 1.5px dashed #2341E6; outline-offset: 2px; }
+.pe-shape { width: 100%; height: 100%; box-sizing: border-box; pointer-events: none; }
+.pe-shape-pick { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; }
+.pe-shape-pick small { font-size: 11.5px; color: #4B5563; }
+.pe-shape-ico { font-size: 22px; line-height: 1; }
+.pe-add.pe-frame { pointer-events: none; outline: none !important; }
+.pe-add.pe-frame .pe-handle, .pe-add.pe-frame .pe-resize { display: grid; pointer-events: auto; opacity: .55; }
+.pe-add.pe-frame.pe-sel .pe-handle, .pe-add.pe-frame.pe-sel .pe-resize { opacity: 1; }
+.pe-add-shape:not(.pe-frame) .pe-shape { pointer-events: auto; }

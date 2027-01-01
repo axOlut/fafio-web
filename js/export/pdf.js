@@ -19,9 +19,34 @@ class Faces {
 }
 
 /** Suite de pages dessinées sur des canevas. dry = première passe (mesures seulement). */
+/** Quand il est activé, chaque texte dessiné est noté (position, police, couleur) : l'éditeur de pages s'en sert
+ * pour rendre chaque ligne modifiable sur le rendu exact du document. */
+let recordText = false;
+export function withTextRecording(on) { recordText = on; }
+function recorder(c, texts, scale) {
+    const fill = c.fillText.bind(c);
+    c.fillText = (str, x, y, maxW) => {
+        fill(str, x, y, maxW);
+        if (!recordText || !str || !String(str).trim()) return;
+        const m = c.getTransform();
+        if (Math.abs(m.b) > 0.001 || Math.abs(m.c) > 0.001) return; // texte tourné : laissé tel quel
+        const k = m.a / scale;
+        const size = (parseFloat((/([\d.]+)px/.exec(c.font) || [0, 10])[1]) || 10) * k;
+        const w = c.measureText(String(str)).width * k;
+        let px = (m.a * x + m.e) / scale;
+        const al = c.textAlign;
+        if (al === "center") px -= w / 2; else if (al === "right" || al === "end") px -= w;
+        let base = (m.d * y + m.f) / scale;
+        const bl = c.textBaseline;
+        if (bl === "top" || bl === "hanging") base += size * 0.8; else if (bl === "middle") base += size * 0.32; else if (bl === "bottom" || bl === "ideographic") base -= size * 0.2;
+        const fam = c.font.replace(/^.*?[\d.]+px\s*/, "");
+        texts.push({ str: String(str), x: px, base, w, h: size, family: fam, bold: /\b(bold|[6-9]00)\b/.test(c.font), italic: /italic/.test(c.font), color: typeof c.fillStyle === "string" ? c.fillStyle : "#000000" });
+    };
+}
+
 class Pages {
     constructor(wPt, hPt, scale, dry) {
-        this.w = wPt; this.h = hPt; this.scale = scale; this.dry = dry; this.list = [];
+        this.w = wPt; this.h = hPt; this.scale = scale; this.dry = dry; this.list = []; this.texts = [];
         if (dry) { const c = document.createElement("canvas"); c.width = 4; c.height = 4; this.dryCtx = c.getContext("2d"); }
     }
     start() {
@@ -29,6 +54,9 @@ class Pages {
         const cv = document.createElement("canvas");
         cv.width = Math.round(this.w * this.scale); cv.height = Math.round(this.h * this.scale);
         const c = cv.getContext("2d");
+        const texts = [];
+        this.texts.push(texts);
+        if (recordText) recorder(c, texts, this.scale);
         c.scale(this.scale, this.scale);
         c.fillStyle = "#fff"; c.fillRect(0, 0, this.w, this.h);
         this.list.push(cv);
@@ -51,12 +79,12 @@ export async function renderDoc(doc, scale = 2) {
     if (doc.cv) {
         const pages = new Pages(595, 842, scale, false);
         new CvPainter(doc, pages, new Faces(doc.theme)).paint();
-        return { pages: pages.list, w: 595, h: 842 };
+        return { pages: pages.list, w: 595, h: 842, texts: pages.texts };
     }
     if (doc.blocks.length === 0 && doc.slides.length > 0) {
         const pages = new Pages(960, 540, scale, false);
         new SlidePainter(doc, pages).paint();
-        return { pages: pages.list, w: 960, h: 540 };
+        return { pages: pages.list, w: 960, h: 540, texts: pages.texts };
     }
     let total = 0, known = new Map(), main = 0;
     if (doc.toc || doc.romanPrelim || doc.theme.pageNum === "OF") {
@@ -68,7 +96,7 @@ export async function renderDoc(doc, scale = 2) {
     const pages = new Pages(doc.landscape ? 842 : 595, doc.landscape ? 595 : 842, scale, false);
     const painter = new PagePainter(doc, pages, total, known, main);
     painter.paint();
-    return { pages: pages.list, w: pages.w, h: pages.h, zones: painter.zones };
+    return { pages: pages.list, w: pages.w, h: pages.h, zones: painter.zones, texts: pages.texts };
 }
 
 // ================================================================== Documents A4

@@ -567,11 +567,13 @@ const RULES = "Réponds uniquement avec le texte demandé, sans introduction ni 
     + "Garde intactes les formules entre $…$ ou $$…$$, les lignes qui commencent par # (titres) ou - (puces) et les repères [[…]]. "
     + "N'invente ni chiffre, ni source, ni citation.";
 const TASKS = {
-    improve: "Améliore le style de ce texte académique : phrases claires, vocabulaire précis, ton soutenu. Garde le sens et la longueur approximative.",
+    improve: "Améliore la formulation du texte de cette rubrique : phrases claires, vocabulaire précis, ton qui convient à ce type de document et à cette rubrique. Garde le sens, les informations et à peu près la longueur.",
     fix: "Corrige l'orthographe, la grammaire, la conjugaison et la ponctuation de ce texte. Ne change rien d'autre.",
-    expand: "À partir de ces notes, rédige des paragraphes clairs et bien construits pour un document académique (rapport, mémoire).",
-    summarize: "Résume ce texte en un paragraphe court qui garde les idées principales.",
-    translate: "Traduis ce texte en anglais académique (par exemple pour un abstract).",
+    expand: "L'utilisateur a noté des éléments (mots-clés, liste, notes) pour cette rubrique. Transforme-les en phrases bien tournées pour CETTE rubrique de CE document, "
+        + "en reprenant uniquement ses éléments, dans l'ordre. Parle de la personne, de l'organisme ou du sujet du document, jamais des éléments en général : "
+        + "pas de définition, pas d'explication encyclopédique, pas de titres. Longueur adaptée à la rubrique (pour un CV ou une lettre : court et percutant).",
+    summarize: "Résume ce texte en gardant les idées principales, dans une longueur adaptée à la rubrique.",
+    translate: "Traduis ce texte en anglais, dans le ton qui convient à ce type de document (par exemple un abstract pour un mémoire, un CV en anglais pour un CV).",
     // Aide par rubrique : l'IA connaît le document, la rubrique et ce qui est déjà rempli ailleurs.
     continue: "L'utilisateur a commencé à écrire cette rubrique et a perdu le fil. Écris UNIQUEMENT la suite immédiate de son texte, "
         + "dans son style et sa langue, pour terminer la phrase ou l'idée en cours (une à trois phrases). Ne répète pas ce qui est déjà écrit. "
@@ -604,6 +606,20 @@ const TASKS = {
 };
 /** Tâches qui travaillent sur une rubrique précise (le texte peut être vide pour write et ideas). */
 const FIELD_TASKS = new Set(["continue", "complete", "write", "ideas", "clean"]);
+/** Tâches de réécriture : elles reçoivent aussi le document et la rubrique quand l'application les envoie. */
+const REWRITE_TASKS = new Set(["improve", "fix", "expand", "summarize", "translate"]);
+/** Consignes propres au type de document, pour que l'IA reste dans le cadre de la rubrique. */
+const DOC_GUIDE = [
+    [/\bcv\b|curriculum|résumé professionnel/i, "C'est un CV : style CV, phrases courtes et concrètes qui parlent du candidat (à la première personne ou sans sujet). "
+        + "Pour les centres d'intérêt, loisirs, qualités ou compétences : une courte phrase par élément qui montre ce que cela dit du candidat (ce qu'il y fait, ce que cela lui apporte), jamais une définition du loisir."],
+    [/lettre|motivation|demande|courrier/i, "C'est une lettre : ton poli et direct, à la première personne, phrases adressées au destinataire."],
+    [/stage/i, "C'est un rapport de stage : ton professionnel, parle de l'entreprise, des tâches réalisées et de ce que le stagiaire a appris."],
+    [/mémoire|thèse|memoire/i, "C'est un mémoire universitaire : ton académique, précis, sans affirmations non justifiées."],
+    [/exposé|expose|présentation|tpe|pitch/i, "C'est un exposé ou une présentation : phrases claires, faciles à dire à l'oral, sur le sujet de l'exposé."],
+    [/réunion|compte[- ]rendu|procès/i, "C'est un compte rendu : style neutre et factuel, au passé, qui rapporte ce qui a été dit et décidé."],
+    [/attestation|certificat/i, "C'est une attestation : style administratif, formules officielles et sobres."],
+];
+const guideFor = (doc) => (DOC_GUIDE.find(([re]) => re.test(String(doc || ""))) || [null, ""])[1];
 const KIND_RULE = {
     line: "La rubrique est un champ d'une seule ligne : réponds par une seule ligne courte, sans point final inutile.",
     list: "La rubrique est une liste : un élément par ligne, sans tiret ni puce ni numéro.",
@@ -643,7 +659,13 @@ async function ai(env, body, req) {
     }
     let system = task + " " + RULES;
     let user = text;
-    if (field) {
+    const withCtx = field || (REWRITE_TASKS.has(body.task) && (body.doc || body.field));
+    if (withCtx) {
+        const guide = guideFor(body.doc);
+        system += " Reste strictement dans le cadre de la rubrique et du type de document indiqués : ne change pas de sujet, n'écris pas un exposé ni des définitions si la rubrique ne le demande pas."
+            + (guide ? " " + guide : "");
+    }
+    if (withCtx) {
         const lang = LANG_NAME[body.lang] || "français";
         system += " " + (KIND_RULE[body.kind] || KIND_RULE.text) + ` Écris en ${lang} si la rubrique est vide.`;
         const ctx = String(body.context || "").slice(0, 4000).trim();
