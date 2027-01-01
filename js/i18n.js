@@ -663,7 +663,13 @@ export default {
   "pe_shape_bubble": "Bulle",
   "pe_shape_plus": "Croix",
   "pe_shape_frameD": "Cadre pointillé",
-  "pe_shape_frameT": "Cadre épais"
+  "pe_shape_frameT": "Cadre épais",
+  "pe_shape_frameT": "Cadre épais",
+  "fmt_title": "Format du document",
+  "fmt_slides": "Diapos (PowerPoint)",
+  "fmt_slides_sub": "Pour présenter sur un écran",
+  "fmt_a4": "Pages A4",
+  "fmt_a4_sub": "Pour imprimer ou rendre par écrit"
  },
  "en": {
   "restore_ok": "Credits restored",
@@ -1326,7 +1332,13 @@ export default {
   "pe_shape_bubble": "Speech bubble",
   "pe_shape_plus": "Plus",
   "pe_shape_frameD": "Dashed frame",
-  "pe_shape_frameT": "Thick frame"
+  "pe_shape_frameT": "Thick frame",
+  "pe_shape_frameT": "Thick frame",
+  "fmt_title": "Document format",
+  "fmt_slides": "Slides (PowerPoint)",
+  "fmt_slides_sub": "To present on a screen",
+  "fmt_a4": "A4 pages",
+  "fmt_a4_sub": "To print or hand in"
  },
  "ar": {
   "restore_ok": "تمت استعادة الأرصدة",
@@ -1989,6 +2001,12 @@ export default {
   "pe_shape_bubble": "فقاعة كلام",
   "pe_shape_plus": "علامة زائد",
   "pe_shape_frameD": "إطار متقطع",
-  "pe_shape_frameT": "إطار سميك"
+  "pe_shape_frameT": "إطار سميك",
+  "pe_shape_frameT": "إطار سميك",
+  "fmt_title": "تنسيق المستند",
+  "fmt_slides": "شرائح (باوربوينت)",
+  "fmt_slides_sub": "للعرض على شاشة",
+  "fmt_a4": "صفحات A4",
+  "fmt_a4_sub": "للطباعة أو التسليم مكتوبًا"
  }
 };

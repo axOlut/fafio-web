@@ -4,7 +4,7 @@
 // Deux sources : un fichier PDF (le fichier d'origine est gardé, seules les retouches sont ajoutées),
 // ou un document FAFIO dessiné par l'application (même rendu que l'aperçu).
 import { lib } from "../file/convert.js";
-import { el, shell, formatTools, draggable, COLORS, spectrum } from "./shell.js";
+import { el, shell, formatTools, draggable, colorChoices } from "./shell.js";
 import { shrink } from "./editor.js";
 
 const K = 96 / 72; // 1 point = 1,333 px à l'écran
@@ -224,8 +224,7 @@ export async function openPdfEditor(host, opts) {
                 el("button", { type: "button", class: "ed-item", onClick: () => set({ kind: "orig" }) }, s("pe_bg_orig")),
                 el("button", { type: "button", class: "ed-item", onClick: () => set({ kind: "color", color: "#ffffff" }) }, s("pe_bg_white")),
                 el("button", { type: "button", class: "ed-item", onClick: () => bgInput.click() }, s("pe_bg_photo"))),
-            el("div", { class: "ed-swatches" }, COLORS.map((c) => el("button", { type: "button", class: "ed-swatch", style: { background: c }, "aria-label": c, onClick: () => set({ kind: "color", color: c }) }))),
-            spectrum((c) => set({ kind: "color", color: c }), s, P.bg.color || "#2341E6")));
+            colorChoices((c) => set({ kind: "color", color: c }), s, P.bg.color || "")));
     }
 
     // ---------- Ajouts : texte, images, formes et cadres
@@ -309,8 +308,7 @@ export async function openPdfEditor(host, opts) {
             el("div", { class: "ed-lbl" }, s("pe_frames")), pick(FRAME_KINDS),
             el("div", { class: "ed-row" }, el("span", { class: "ed-lbl" }, s("pe_shape_style")), outlineBtn),
             el("div", { class: "ed-lbl" }, s("pe_shape_color")),
-            el("div", { class: "ed-swatches" }, COLORS.map((c) => el("button", { type: "button", class: "ed-swatch", style: { background: c }, "aria-label": c, onClick: () => { shapeColor = c; update(); } }))),
-            spectrum((c) => { shapeColor = c; update(); }, s, shapeColor),
+            colorChoices((c) => { shapeColor = c; update(); }, s, shapeColor),
             el("div", { class: "ed-row" }, el("span", { class: "ed-lbl" }, s("pe_shape_width")),
                 el("input", { type: "range", min: 1, max: 16, value: shapeWidth, class: "grow", onInput: (e) => { shapeWidth = +e.target.value; update(); } })));
         if (keepOpen) sh.hidePanel();

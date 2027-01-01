@@ -75,6 +75,22 @@ export function spectrum(onPick, s, initial = "#2341E6") {
     return el("div", { class: "sp" }, el("div", { class: "sp-head" }, el("span", { class: "ed-lbl" }, s ? s("ed_spectrum") : "Toutes les couleurs"), chip, code), hueBar, shadeBar);
 }
 
+/** Couleurs de base (5 ou 6) + un rond arc-en-ciel qui ouvre le sélecteur en dégradé. */
+export const BASIC = ["#000000", "#FFFFFF", "#C62828", "#1E5AA8", "#2E7D32", "#EF6C00"];
+export function colorChoices(pick, s, current = "", list = BASIC, extra = null) {
+    const sp = el("div", { class: "cc-spec", hidden: true });
+    const rainbow = el("button", { type: "button", class: "ed-swatch cc-rainbow", title: s("ed_spectrum"), "aria-label": s("ed_spectrum"), "aria-expanded": "false",
+        onPointerdown: keep, onMousedown: keep,
+        onClick: () => {
+            if (!sp.firstChild) sp.appendChild(spectrum(pick, s, current || "#2341E6"));
+            sp.hidden = !sp.hidden;
+            rainbow.classList.toggle("on", !sp.hidden); rainbow.setAttribute("aria-expanded", String(!sp.hidden));
+        } });
+    const row = el("div", { class: "cc-row" }, list.map((c) => el("button", { type: "button", class: "ed-swatch", style: { background: c }, "aria-label": c,
+        onPointerdown: keep, onMousedown: keep, onClick: () => pick(c) })), extra, rainbow);
+    return el("div", { class: "stack-s" }, row, sp);
+}
+
 export const FONTS = ["Arial", "Calibri", "Times New Roman", "Georgia", "Verdana", "Tahoma", "Garamond", "Courier New"];
 export const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 44, 54, 66];
 export const COLORS = ["#000000", "#434343", "#7F7F7F", "#FFFFFF", "#C00000", "#FF0000", "#FFC000", "#FFFF00", "#92D050", "#00B050", "#00B0F0", "#0070C0", "#002060", "#7030A0"];
@@ -221,7 +237,7 @@ export function formatTools(sh, s, onChange) {
         btn("U", s("ed_underline"), () => after(toggleStyle("underline")), { style: { textDecoration: "underline" } }),
         btn(s("ed_font"), s("ed_font"), () => showPanel("font", list(FONTS, (f) => ({ style: { fontFamily: `'${f}'` } }), (f) => after(applyStyle("font-family", `'${f}'`)))), { "data-p": "font", class: "ed-btn ed-wide" }),
         btn(s("ed_size"), s("ed_size"), () => showPanel("size", list(SIZES, () => ({}), (z) => after(applyStyle("font-size", z + "pt")))), { "data-p": "size", class: "ed-btn ed-wide" }),
-        btn("color", s("ed_color"), () => showPanel("color", el("div", { class: "stack-s" }, swatches((c) => after(applyStyle("color", c))), spectrum((c) => after(applyStyle("color", c)), s))), { "data-p": "color" }),
+        btn("color", s("ed_color"), () => showPanel("color", colorChoices((c) => after(applyStyle("color", c)), s)), { "data-p": "color" }),
         btn("left", s("ed_align"), () => showPanel("align", el("div", { class: "ed-row" },
             [["left", "left", "ed_left"], ["center", "center", "ed_center"], ["right", "right", "ed_right"]].map(([i, a, l]) => btn(i, s(l), () => { after(alignEditable(a)); hidePanel(); })))), { "data-p": "align" }),
     ];

@@ -15,7 +15,7 @@ import { CV_MOVABLE } from "./export/cv.js";
 import { columnsOn } from "./forms/science.js";
 import { Drafts, Images, Settings, backupOf, backupOfMany, restoreBackup, restoreAll } from "./data/storage.js";
 import { makeZip } from "./export/zip.js";
-import { exportFile, preview, sections, fileName, EXT, MIME, editablePages } from "./export/exporter.js";
+import { exportFile, preview, sections, fileName, EXT, MIME, editablePages, isA4 } from "./export/exporter.js";
 import { css } from "./export/canvasutil.js";
 import { ensureFont } from "./export/fonts.js";
 import { scanScreen } from "./scan/ui.js";
@@ -253,6 +253,8 @@ let fillPreset = null;
 
 async function newDraftWith(type, preset) {
     const d = { id: Drafts.newId(), typeId: type.id, name: "", data: blank(type, lang), created: Date.now() };
+    // « exposé en A4 », « exposé écrit », « dossier »… : on part directement sur des pages A4
+    if (type.module === "SLIDES" && preset && /\bA4\b|écrit|rédig|dossier|word|pages?\b/i.test(preset.text || "")) { d.data.values = d.data.values || {}; d.data.values._format = "a4"; }
     await Drafts.save(d);
     fillPreset = preset ? { id: d.id, ...preset } : null;
     go("form/" + d.id);
@@ -1227,6 +1229,7 @@ async function formScreen(id) {
         const steps = [];
         steps.push({ key: "start", title: s("wiz_start"), build: () => {
             const nodes = [h("h2", { class: "wiz-q" }, s("wiz_start"))];
+            if (type.module === "SLIDES") nodes.push(formatChooser(data, () => changed()));
             if (data.longJob) {
                 const box = h("div", { class: "card stack-s long-resume" });
                 const btn = h("button", { class: "btn", onClick: async () => { btn.remove(); await longWrite(box); rerender(); } }, s("long_resume"));
@@ -1356,6 +1359,22 @@ function checkBox(type, data, id) {
         h("button", { class: "btn soft", style: { marginTop: "6px" }, onClick: () => swap("form/" + id) }, s("check_fix")));
 }
 
+/** Format d'un exposé ou d'une présentation : diapos (PowerPoint) ou pages A4. Gardé dans values._format. */
+function formatChooser(data, onChange) {
+    const cur = () => ((data.values || {})._format === "a4" ? "a4" : "slides");
+    const box = h("div", { class: "fmt-choose" });
+    const draw = () => box.replaceChildren(
+        h("div", { class: "title-m" }, s("fmt_title")),
+        h("div", { class: "fmt-opts" }, [["slides", "fmt_slides", "fmt_slides_sub", "▭"], ["a4", "fmt_a4", "fmt_a4_sub", "▯"]].map(([id, t, sub, ic]) =>
+            h("button", { type: "button", class: "fmt-opt" + (cur() === id ? " on" : ""), "aria-pressed": String(cur() === id), onClick: () => {
+                data.values = data.values || {};
+                if (id === "a4") data.values._format = "a4"; else delete data.values._format;
+                draw(); onChange();
+            } }, h("span", { class: "fmt-ic", "aria-hidden": "true" }, ic), h("span", { class: "grow" }, h("b", {}, s(t)), h("small", {}, s(sub)))))));
+    draw();
+    return box;
+}
+
 /** Enregistrement d'un fichier fait dans l'éditeur : partage sur téléphone, téléchargement sinon. */
 async function deliverBlob(blob, name) {
     const f = new File([blob], name, { type: blob.type });
@@ -1481,7 +1500,9 @@ async function previewScreen(id) {
     const type = draft && typeById(draft.typeId);
     if (!type) return go("home");
     const pagesBox = h("div", { class: "pages" }, h("div", { class: "spinner" }), h("div", { class: "muted" }, s("generating")));
-    let format = type.formats[0], clean = false, pages = 1, slides = false;
+    // Exposé en pages A4 : pas de PowerPoint dans les formats proposés
+    const formats = () => (isA4(type, draft.data) ? type.formats.filter((f) => f !== "PPTX") : type.formats);
+    let format = formats()[0], clean = false, pages = 1, slides = false;
     const chips = h("div", { class: "chips", style: { margin: "6px 0 8px" } });
     const cleanRow = h("div");
     const balance = h("div", { class: "small muted", style: { marginBottom: "10px" } });
@@ -1492,7 +1513,8 @@ async function previewScreen(id) {
     const cleanNow = () => clean && markable(format);
     const price = () => (Pro.hasPass(id) ? s("memo_included") : Pro.paidFor(id) >= cost() ? s("paid_badge") : s("cost_n", cost()));
     const drawChips = () => {
-        chips.replaceChildren(...type.formats.map((f) => h("button", { class: "chip" + (f === format ? " on" : ""), onClick: () => { format = f; drawChips(); } },
+        if (!formats().includes(format)) format = formats()[0];
+        chips.replaceChildren(...formats().map((f) => h("button", { class: "chip" + (f === format ? " on" : ""), onClick: () => { format = f; drawChips(); } },
             label[f] + (markable(f) ? " · " + (clean ? price() : s("free_badge")) : f === "PNG" ? "" : " · " + price()))));
         cleanRow.replaceChildren(...(markable(format) ? [h("label", { class: "row", style: { gap: "10px", marginBottom: "6px" } },
             h("input", { type: "checkbox", checked: clean, onChange: (e) => { clean = e.target.checked; drawChips(); } }),
@@ -1689,12 +1711,17 @@ async function previewScreen(id) {
             body);
         back.appendChild(box);
         back.addEventListener("click", (e) => { if (e.target === back) back.remove(); });
+        // Retour du téléphone, touche Échap ou changement d'écran : la feuille se ferme (elle ne reste pas par-dessus l'écran suivant)
+        const gone = () => { back.remove(); removeEventListener("hashchange", gone); removeEventListener("keydown", esc); };
+        const esc = (e) => { if (e.key === "Escape") gone(); };
+        addEventListener("hashchange", gone); addEventListener("keydown", esc);
         document.body.appendChild(back);
         return back;
     }
     const canEdit = type.id !== "graphique";
     const openEdit = async () => { await Drafts.save(draft); go(canEdit ? "edit/" + id : "form/" + id); };
-    const styleNodes = h("div", { class: "stack-s" }, tabs, styleBox);
+    const formatNode = type.module === "SLIDES" ? formatChooser(draft.data, async () => { await Drafts.save(draft); drawChips(); render(); }) : null;
+    const styleNodes = h("div", { class: "stack-s" }, formatNode, tabs, styleBox);
     const downloadNodes = h("div", { class: "stack-s" }, checkBox(type, draft.data, id), h("div", { class: "title-m", style: { fontSize: "15px" } }, s("download_as")), chips, cleanRow, balance,
         h("div", { class: "row" },
             h("button", { class: "btn", onClick: save }, icon("download"), s("save_to_phone")),

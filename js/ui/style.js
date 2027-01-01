@@ -1,3 +1,4 @@
+import { spectrum } from "../editor/shell.js";
 // Réglages du style d'un document : thème (ou modèle de CV), couleur, taille du texte.
 // Utilisés en haut du formulaire et dans l'aperçu (onglets Thème · Couleur · Taille).
 import { themesFor, themeFor, primaryOf, PALETTE, parseColor } from "../forms/themes.js";
@@ -55,12 +56,22 @@ export function themeRow(type, data, onPick) {
 }
 
 /** Pastilles de couleur : « Auto » (couleur du thème) puis la palette. */
+/** Couleur du document : celle du thème, 5 couleurs de base, puis le rond arc-en-ciel (toutes les couleurs en dégradé). */
+const BASIC_DOC = ["1E5AA8", "2E7D32", "C62828", "EF6C00", "111827"];
 export function colorRow(type, data, autoLabel, onPick) {
     const cur = (data.color || "").toUpperCase();
     const auto = themeFor(type, data).primary;
     const sw = (color, on, label, value) => el("button", { type: "button", class: "swatch" + (on ? " on" : ""), "aria-label": label || "#" + value,
         style: { "--sc": css(color) }, onClick: () => onPick(value) }, label ? el("span", {}, label) : on ? el("span", {}, "✓") : null);
-    return el("div", { class: "swatches" }, sw(auto, cur === "", autoLabel, ""), ...PALETTE.map((hex) => sw(parseColor(hex), cur === hex, null, hex)));
+    const custom = cur && !BASIC_DOC.includes(cur);
+    const sp = el("div", { class: "cc-spec", hidden: true });
+    const rainbow = el("button", { type: "button", class: "swatch cc-rainbow" + (custom ? " on" : ""), "aria-label": "🎨", "aria-expanded": "false",
+        style: custom ? { "--sc": "#" + cur, background: "#" + cur } : {},
+        onClick: () => {
+            if (!sp.firstChild) sp.appendChild(spectrum((hex) => onPick(hex.replace("#", "").toUpperCase()), null, custom ? "#" + cur : "#1E5AA8"));
+            sp.hidden = !sp.hidden; rainbow.setAttribute("aria-expanded", String(!sp.hidden));
+        } }, custom ? el("span", {}, "✓") : null);
+    return el("div", {}, el("div", { class: "swatches" }, sw(auto, cur === "", autoLabel, ""), ...BASIC_DOC.map((hex) => sw(parseColor(hex), cur === hex, null, hex)), rainbow), sp);
 }
 
 /** Curseur de taille du texte (80 à 130 %). onInput pendant le glissement, onChange à la fin. */

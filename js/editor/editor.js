@@ -3,7 +3,7 @@
 // Utilisé par le site (écran #/edit) et par l'application Android (editor.html dans une WebView).
 import { htmlToDocx } from "./docx-write.js";
 import { paintPages, pagesToPdf } from "./paint.js";
-import { spectrum } from "./shell.js";
+import { colorChoices } from "./shell.js";
 
 export const A4 = { w: 794, h: 1123, top: 76, right: 76, bottom: 76, left: 76 };
 const FONTS = ["Arial", "Calibri", "Cambria", "Times New Roman", "Georgia", "Garamond", "Verdana", "Tahoma", "Trebuchet MS", "Century Gothic", "Courier New", "Comic Sans MS"];
@@ -257,8 +257,9 @@ export function openEditor(host, opts) {
         onPointerdown: keep, onMousedown: keep, onClick: () => { paintColor(cmd, c); hidePanel(); } })),
         el("label", { class: "ed-swatch custom", "aria-label": s("ed_more") }, "+", el("input", { type: "color", onChange: (e) => { paintColor(cmd, e.target.value); hidePanel(); } })));
     const paintColor = (cmd, c) => { if (!styleSel(cmd === "foreColor" ? "color" : "background-color", c)) exec(cmd, c); };
-    const colorBtn = btn("color", s("ed_color"), () => showPanel("color", el("div", { class: "stack-s" }, swatches(COLORS, "foreColor"), spectrum((c) => paintColor("foreColor", c), s))), { "data-p": "color" });
-    const markBtn = btn("mark", s("ed_highlight"), () => showPanel("mark", el("div", { class: "stack-s" }, swatches(MARKS, "hiliteColor"), spectrum((c) => paintColor("hiliteColor", c), s, "#FFFF00"))), { "data-p": "mark" });
+    const colorBtn = btn("color", s("ed_color"), () => showPanel("color", colorChoices((c) => paintColor("foreColor", c), s)), { "data-p": "color" });
+    const noMark = el("button", { type: "button", class: "ed-swatch none", "aria-label": s("ed_none"), onPointerdown: keep, onMousedown: keep, onClick: () => { paintColor("hiliteColor", "transparent"); hidePanel(); } });
+    const markBtn = btn("mark", s("ed_highlight"), () => showPanel("mark", colorChoices((c) => paintColor("hiliteColor", c), s, "#FFFF00", ["#FFFF00", "#00FF00", "#00FFFF", "#FF00FF", "#FFC000"], noMark)), { "data-p": "mark" });
     const alignBtn = btn("left", s("ed_align"), () => showPanel("align", el("div", { class: "ed-row" },
         [["left", "justifyLeft", "ed_left"], ["center", "justifyCenter", "ed_center"], ["right", "justifyRight", "ed_right"], ["justify", "justifyFull", "ed_justify"]].map(([i, c, l]) =>
             btn(i, s(l), () => { exec(c); hidePanel(); })))), { "data-p": "align" });

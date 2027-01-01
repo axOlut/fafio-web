@@ -81,9 +81,11 @@ async function squarePhoto(bytes) {
 }
 
 /** Construit le document complet, images comprises. */
-export async function buildDoc(type, data, lang, forWord = false) {
+export async function buildDoc(type, data, lang, forWord = false, format = "") {
     const doc = buildFrom(type, data, ctxFor(lang));
     expand(doc, data.values || {});
+    // Exposé ou présentation choisi « en pages A4 » : les diapositives deviennent un document (sauf pour le PowerPoint)
+    if (isA4(type, data) && format !== "PPTX" && doc.slides.length) slidesToPages(doc);
     doc.rtl = lang === "ar";
     doc.style = data.style || "MODERN";
     doc.theme = await theme(type, data, lang, forWord);
@@ -107,6 +109,22 @@ export async function buildDoc(type, data, lang, forWord = false) {
     await composePlates(data, images);
     applyFigures(doc, data, lang, images);
     return doc;
+}
+
+/** Format choisi pour un exposé ou une présentation : diapos (par défaut) ou pages A4. */
+export const isA4 = (type, data) => type.module === "SLIDES" && ((data.values || {})._format === "a4");
+
+/** Diapositives → pages A4 : page de garde, un titre par diapositive, ses points, ses tableaux et ses images. */
+function slidesToPages(doc) {
+    doc.cover = true;
+    for (const s of doc.slides) {
+        if (s.statement) continue; // « Merci de votre attention » n'a pas sa place dans un document écrit
+        doc.add(Block.heading(s.title, 1));
+        if (s.tableHeader && s.tableHeader.length) doc.add(Block.table(s.tableHeader, s.tableRows));
+        doc.add(Block.bullets(s.bullets));
+        if (s.imageRef && s.imageRef.trim()) doc.add(Block.slot(s.imageRef, s.legend));
+    }
+    doc.slides = [];
 }
 
 /** Planches de photos a), b), c) : les photos d'une figure assemblées en une seule image, chacune avec sa lettre. */
@@ -364,7 +382,7 @@ export async function exportFile(type, data, lang, format, opts = {}) {
         c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height);
         return await new Promise((res) => cv.toBlob(res, MIME.PNG));
     }
-    const doc = await buildDoc(type, data, lang, format === "DOCX");
+    const doc = await buildDoc(type, data, lang, format === "DOCX", format);
     let bytes;
     if (format === "DOCX") bytes = await compressZip(writeDocx(doc));
     else if (format === "PPTX") {
