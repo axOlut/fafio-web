@@ -1677,9 +1677,16 @@ async function previewScreen(id) {
     /** Feuille qui monte du bas avec les réglages d'une action (les éléments sont déplacés, pas recréés). */
     function sheet(title, nodes) {
         const back = h("div", { class: "dialog-back pv-sheet-back" });
+        const body = h("div", { class: "pv-sheet-body" }, nodes);
+        // Flèche : replier la feuille pour voir le document, puis la redéplier
+        const fold = h("button", { class: "icon-btn pv-fold", "aria-label": s("ed_fold"), onClick: () => {
+            const c = box.classList.toggle("folded");
+            fold.textContent = c ? "▴" : "▾"; fold.setAttribute("aria-label", s(c ? "ed_unfold" : "ed_fold"));
+            back.classList.toggle("see-through", c);
+        } }, "▾");
         const box = h("div", { class: "pv-sheet", role: "dialog", "aria-label": title },
-            h("div", { class: "row" }, h("h3", { class: "grow" }, title), h("button", { class: "icon-btn", "aria-label": s("close"), onClick: () => back.remove() }, icon("close"))),
-            h("div", { class: "pv-sheet-body" }, nodes));
+            h("div", { class: "row" }, h("h3", { class: "grow" }, title), fold, h("button", { class: "icon-btn", "aria-label": s("close"), onClick: () => back.remove() }, icon("close"))),
+            body);
         back.appendChild(box);
         back.addEventListener("click", (e) => { if (e.target === back) back.remove(); });
         document.body.appendChild(back);

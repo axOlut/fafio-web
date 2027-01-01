@@ -560,3 +560,7 @@ details.check li { margin: 3px 0; }
 .pv-sheet { width: 100%; max-width: 640px; margin: 0 auto; background: var(--surface); border-radius: 24px 24px 0 0; padding: 14px 18px calc(18px + var(--safe-bottom)); max-height: 82vh; display: flex; flex-direction: column; box-sizing: border-box; }
 .pv-sheet h3 { margin: 0; font-size: 18px; }
 .pv-sheet-body { overflow: auto; padding-top: 8px; }
+.pv-fold { font-size: 20px; }
+.pv-sheet.folded .pv-sheet-body { display: none; }
+.pv-sheet-back.see-through { background: transparent; pointer-events: none; }
+.pv-sheet-back.see-through .pv-sheet { pointer-events: auto; box-shadow: 0 -6px 20px rgba(17,24,39,.15); }

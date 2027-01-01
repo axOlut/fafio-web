@@ -45,7 +45,7 @@ const map = {
         "tp.references": t("TOPO PHYSIQUE L2 S2\nhttps://fr.khanacademy.org", "Physics handout L2 S2\nhttps://www.khanacademy.org", "مطبوعة الفيزياء\nhttps://www.khanacademy.org"),
         "members.nom": t("ATANGANA", "ATANGANA", "أتانغانا"),
         "members.prenom": t("Brice", "Brice", "بريس"),
-        "members.matricule": t("23Q2192", "23Q2192", "23Q2192"),
+        "members.matricule": t("22T0147", "22T0147", "22T0147"),
         "equipment.name": t("Pied à coulisse numérique", "Digital calliper", "قدمة رقمية"),
         "equipment.desc": t("Mesurer le diamètre de la bille", "Measure the ball's diameter", "قياس قطر الكرية"),
         "tables.title": t("Mesures sans frottement", "Measurements without friction", "قياسات دون احتكاك"),

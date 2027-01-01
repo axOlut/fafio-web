@@ -3,6 +3,7 @@
 // Utilisé par le site (écran #/edit) et par l'application Android (editor.html dans une WebView).
 import { htmlToDocx } from "./docx-write.js";
 import { paintPages, pagesToPdf } from "./paint.js";
+import { spectrum } from "./shell.js";
 
 export const A4 = { w: 794, h: 1123, top: 76, right: 76, bottom: 76, left: 76 };
 const FONTS = ["Arial", "Calibri", "Cambria", "Times New Roman", "Georgia", "Garamond", "Verdana", "Tahoma", "Trebuchet MS", "Century Gothic", "Courier New", "Comic Sans MS"];
@@ -256,8 +257,8 @@ export function openEditor(host, opts) {
         onPointerdown: keep, onMousedown: keep, onClick: () => { paintColor(cmd, c); hidePanel(); } })),
         el("label", { class: "ed-swatch custom", "aria-label": s("ed_more") }, "+", el("input", { type: "color", onChange: (e) => { paintColor(cmd, e.target.value); hidePanel(); } })));
     const paintColor = (cmd, c) => { if (!styleSel(cmd === "foreColor" ? "color" : "background-color", c)) exec(cmd, c); };
-    const colorBtn = btn("color", s("ed_color"), () => showPanel("color", swatches(COLORS, "foreColor")), { "data-p": "color" });
-    const markBtn = btn("mark", s("ed_highlight"), () => showPanel("mark", swatches(MARKS, "hiliteColor")), { "data-p": "mark" });
+    const colorBtn = btn("color", s("ed_color"), () => showPanel("color", el("div", { class: "stack-s" }, swatches(COLORS, "foreColor"), spectrum((c) => paintColor("foreColor", c), s))), { "data-p": "color" });
+    const markBtn = btn("mark", s("ed_highlight"), () => showPanel("mark", el("div", { class: "stack-s" }, swatches(MARKS, "hiliteColor"), spectrum((c) => paintColor("hiliteColor", c), s, "#FFFF00"))), { "data-p": "mark" });
     const alignBtn = btn("left", s("ed_align"), () => showPanel("align", el("div", { class: "ed-row" },
         [["left", "justifyLeft", "ed_left"], ["center", "justifyCenter", "ed_center"], ["right", "justifyRight", "ed_right"], ["justify", "justifyFull", "ed_justify"]].map(([i, c, l]) =>
             btn(i, s(l), () => { exec(c); hidePanel(); })))), { "data-p": "align" });
@@ -382,7 +383,9 @@ export function openEditor(host, opts) {
     }
 
     // ---------- Barre au-dessus du clavier (téléphone)
-    const foot = el("div", { class: "ed-foot" }, panel, bar);
+    const fold = el("button", { type: "button", class: "ed-fold", "aria-label": s("ed_fold"), "aria-expanded": "true" }, "▾");
+    const foot = el("div", { class: "ed-foot" }, fold, panel, bar);
+    fold.addEventListener("click", () => { const c = foot.classList.toggle("folded"); fold.textContent = c ? "▴" : "▾"; fold.setAttribute("aria-expanded", c ? "false" : "true"); fold.setAttribute("aria-label", s(c ? "ed_unfold" : "ed_fold")); });
     const vv = window.visualViewport;
     const place = () => { if (!vv) return; const off = Math.max(0, window.innerHeight - vv.height - vv.offsetTop); foot.style.transform = off ? `translateY(${-off}px)` : ""; };
     vv && vv.addEventListener("resize", place);

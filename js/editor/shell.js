@@ -35,6 +35,46 @@ export const ico = (n) => {
 };
 const keep = (e) => e.preventDefault();
 
+/**
+ * Sélecteur de couleur en dégradé : une bande avec toutes les teintes, puis une bande du noir au blanc
+ * pour la teinte choisie. On pose le doigt (ou la souris) exactement sur la couleur voulue.
+ */
+export function spectrum(onPick, s, initial = "#2341E6") {
+    let hue = 230, light = 0.5;
+    const m = /^#?([0-9a-f]{6})$/i.exec(initial || "");
+    if (m) {
+        const v = parseInt(m[1], 16), r = (v >> 16 & 255) / 255, g = (v >> 8 & 255) / 255, b = (v & 255) / 255;
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+        light = (mx + mn) / 2;
+        if (d) hue = Math.round(60 * (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4));
+    }
+    const hex = () => {
+        const a = Math.min(light, 1 - light), f = (n) => { const k = (n + hue / 30) % 12; return Math.round(255 * (light - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+        return "#" + [f(0), f(8), f(4)].map((x) => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+    };
+    const hueBar = el("div", { class: "sp-bar sp-hue", role: "slider", "aria-label": s ? s("ed_hue") : "Teinte" }, el("span", { class: "sp-knob" }));
+    const shadeBar = el("div", { class: "sp-bar sp-shade", role: "slider", "aria-label": s ? s("ed_shade") : "Nuance" }, el("span", { class: "sp-knob" }));
+    const chip = el("span", { class: "sp-chip" });
+    const code = el("span", { class: "sp-code" });
+    const draw = () => {
+        shadeBar.style.background = `linear-gradient(to right, #000, hsl(${hue},100%,50%), #fff)`;
+        hueBar.firstChild.style.left = (hue / 360) * 100 + "%";
+        shadeBar.firstChild.style.left = light * 100 + "%";
+        chip.style.background = hex(); code.textContent = hex();
+    };
+    const drag = (bar, set) => bar.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        const go = (ev) => { const r = bar.getBoundingClientRect(); set(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width))); draw(); };
+        go(e);
+        const up = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", up); onPick(hex()); };
+        addEventListener("pointermove", go); addEventListener("pointerup", up);
+    });
+    drag(hueBar, (p) => { hue = Math.round(p * 359); if (light < 0.08 || light > 0.92) light = 0.5; });
+    drag(shadeBar, (p) => { light = p; });
+    draw();
+    return el("div", { class: "sp" }, el("div", { class: "sp-head" }, el("span", { class: "ed-lbl" }, s ? s("ed_spectrum") : "Toutes les couleurs"), chip, code), hueBar, shadeBar);
+}
+
 export const FONTS = ["Arial", "Calibri", "Times New Roman", "Georgia", "Verdana", "Tahoma", "Garamond", "Courier New"];
 export const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 44, 54, 66];
 export const COLORS = ["#000000", "#434343", "#7F7F7F", "#FFFFFF", "#C00000", "#FF0000", "#FFC000", "#FFFF00", "#92D050", "#00B050", "#00B0F0", "#0070C0", "#002060", "#7030A0"];
@@ -65,7 +105,10 @@ export function shell(host, opts) {
         opts.headExtra || null,
         el("button", { type: "button", class: "ed-save", onClick: () => { menu.hidden = !menu.hidden; } }, s("ed_save")),
         menu);
-    const foot = el("div", { class: "ed-foot" }, panel, bar);
+    // Flèche pour replier / déplier la barre du bas (on voit mieux le document)
+    const fold = el("button", { type: "button", class: "ed-fold", "aria-label": s("ed_fold"), "aria-expanded": "true" }, "▾");
+    const foot = el("div", { class: "ed-foot" }, fold, panel, bar);
+    fold.addEventListener("click", () => { const c = foot.classList.toggle("folded"); fold.textContent = c ? "▴" : "▾"; fold.setAttribute("aria-expanded", c ? "false" : "true"); fold.setAttribute("aria-label", s(c ? "ed_unfold" : "ed_fold")); });
     const vv = window.visualViewport;
     const place = () => { if (!vv) return; const off = Math.max(0, window.innerHeight - vv.height - vv.offsetTop); foot.style.transform = off ? `translateY(${-off}px)` : ""; };
     vv && vv.addEventListener("resize", place);
@@ -178,7 +221,7 @@ export function formatTools(sh, s, onChange) {
         btn("U", s("ed_underline"), () => after(toggleStyle("underline")), { style: { textDecoration: "underline" } }),
         btn(s("ed_font"), s("ed_font"), () => showPanel("font", list(FONTS, (f) => ({ style: { fontFamily: `'${f}'` } }), (f) => after(applyStyle("font-family", `'${f}'`)))), { "data-p": "font", class: "ed-btn ed-wide" }),
         btn(s("ed_size"), s("ed_size"), () => showPanel("size", list(SIZES, () => ({}), (z) => after(applyStyle("font-size", z + "pt")))), { "data-p": "size", class: "ed-btn ed-wide" }),
-        btn("color", s("ed_color"), () => showPanel("color", swatches((c) => after(applyStyle("color", c)))), { "data-p": "color" }),
+        btn("color", s("ed_color"), () => showPanel("color", el("div", { class: "stack-s" }, swatches((c) => after(applyStyle("color", c))), spectrum((c) => after(applyStyle("color", c)), s))), { "data-p": "color" }),
         btn("left", s("ed_align"), () => showPanel("align", el("div", { class: "ed-row" },
             [["left", "left", "ed_left"], ["center", "center", "ed_center"], ["right", "right", "ed_right"]].map(([i, a, l]) => btn(i, s(l), () => { after(alignEditable(a)); hidePanel(); })))), { "data-p": "align" }),
     ];

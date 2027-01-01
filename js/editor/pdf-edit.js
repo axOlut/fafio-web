@@ -4,15 +4,32 @@
 // Deux sources : un fichier PDF (le fichier d'origine est gardé, seules les retouches sont ajoutées),
 // ou un document FAFIO dessiné par l'application (même rendu que l'aperçu).
 import { lib } from "../file/convert.js";
-import { el, shell, formatTools, draggable, COLORS } from "./shell.js";
+import { el, shell, formatTools, draggable, COLORS, spectrum } from "./shell.js";
 import { shrink } from "./editor.js";
 
 const K = 96 / 72; // 1 point = 1,333 px à l'écran
 const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const FAM = (f) => (/serif/i.test(f) && !/sans/i.test(f) ? "Times New Roman, serif" : /mono/i.test(f) ? "Courier New, monospace" : "Arial, Helvetica, sans-serif");
-const SHAPES = [
-    ["frame", "▢"], ["frame2", "⧈"], ["frameR", "▢"], ["rect", "■"], ["circle", "●"], ["line", "—"],
-];
+// Formes : tracés dans une boîte de 100 × 100, étirés à la taille choisie
+const PATHS = {
+    rect: "M0 0H100V100H0Z",
+    roundRect: "M16 0H84Q100 0 100 16V84Q100 100 84 100H16Q0 100 0 84V16Q0 0 16 0Z",
+    circle: "M0 50A50 50 0 1 0 100 50A50 50 0 1 0 0 50Z",
+    triangle: "M50 0L100 100H0Z",
+    rightTri: "M0 0L100 100H0Z",
+    diamond: "M50 0L100 50L50 100L0 50Z",
+    pentagon: "M50 0L100 38L81 100H19L0 38Z",
+    hexagon: "M25 0H75L100 50L75 100H25L0 50Z",
+    star: "M50 0L61.8 35.4H99L68.9 57.3L80.4 92.7L50 70.8L19.6 92.7L31.1 57.3L1 35.4H38.2Z",
+    arrow: "M0 30H62V0L100 50L62 100V70H0Z",
+    heart: "M50 95C22 74 0 56 0 31C0 13 14 0 30 0C40 0 47 6 50 15C53 6 60 0 70 0C86 0 100 13 100 31C100 56 78 74 50 95Z",
+    bubble: "M0 0H100V72H42L20 100V72H0Z",
+    plus: "M35 0H65V35H100V65H65V100H35V65H0V35H35Z",
+    line: "M0 45H100V55H0Z",
+};
+const SHAPE_KINDS = ["rect", "roundRect", "circle", "triangle", "rightTri", "diamond", "pentagon", "hexagon", "star", "arrow", "heart", "bubble", "plus", "line"];
+const FRAME_KINDS = ["frame", "frame2", "frameR", "frameD", "frameT"];
+const isFrame = (k) => /^frame/.test(k);
 
 /** Regroupe des morceaux de texte { x, base, w, h, str, … } (en px) en lignes. */
 function group(items) {
@@ -207,7 +224,8 @@ export async function openPdfEditor(host, opts) {
                 el("button", { type: "button", class: "ed-item", onClick: () => set({ kind: "orig" }) }, s("pe_bg_orig")),
                 el("button", { type: "button", class: "ed-item", onClick: () => set({ kind: "color", color: "#ffffff" }) }, s("pe_bg_white")),
                 el("button", { type: "button", class: "ed-item", onClick: () => bgInput.click() }, s("pe_bg_photo"))),
-            el("div", { class: "ed-swatches" }, COLORS.map((c) => el("button", { type: "button", class: "ed-swatch", style: { background: c }, "aria-label": c, onClick: () => set({ kind: "color", color: c }) })))));
+            el("div", { class: "ed-swatches" }, COLORS.map((c) => el("button", { type: "button", class: "ed-swatch", style: { background: c }, "aria-label": c, onClick: () => set({ kind: "color", color: c }) }))),
+            spectrum((c) => set({ kind: "color", color: c }), s, P.bg.color || "#2341E6")));
     }
 
     // ---------- Ajouts : texte, images, formes et cadres
@@ -217,13 +235,23 @@ export async function openPdfEditor(host, opts) {
     }
     function styleShape(inner, d) {
         const w = Math.max(1, d.width || 3);
-        Object.assign(inner.style, { border: "none", borderRadius: "0", background: "transparent", borderTop: "none" });
+        Object.assign(inner.style, { border: "none", borderRadius: "0", background: "transparent" });
+        inner.replaceChildren();
         if (d.kind === "frame") inner.style.border = `${w}px solid ${d.color}`;
         else if (d.kind === "frame2") inner.style.border = `${Math.max(5, w * 2)}px double ${d.color}`;
         else if (d.kind === "frameR") { inner.style.border = `${w}px solid ${d.color}`; inner.style.borderRadius = "22px"; }
-        else if (d.kind === "rect") inner.style.background = d.color;
-        else if (d.kind === "circle") { inner.style.background = d.color; inner.style.borderRadius = "50%"; }
-        else if (d.kind === "line") { inner.style.borderTop = `${w}px solid ${d.color}`; }
+        else if (d.kind === "frameD") inner.style.border = `${w}px dashed ${d.color}`;
+        else if (d.kind === "frameT") inner.style.border = `${w * 3}px solid ${d.color}`;
+        else {
+            const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            svg.setAttribute("viewBox", "0 0 100 100"); svg.setAttribute("preserveAspectRatio", "none");
+            svg.style.cssText = "width:100%;height:100%;display:block;overflow:visible";
+            const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            p.setAttribute("d", PATHS[d.kind] || PATHS.rect);
+            if (d.outline && d.kind !== "line") { p.setAttribute("fill", "none"); p.setAttribute("stroke", d.color); p.setAttribute("stroke-width", w); p.setAttribute("vector-effect", "non-scaling-stroke"); p.setAttribute("stroke-linejoin", "round"); }
+            else p.setAttribute("fill", d.color);
+            svg.appendChild(p); inner.appendChild(svg);
+        }
     }
     function addBox(P, kind, st) {
         const handle = el("span", { class: "pe-handle", title: s("ed_move") }, "✥");
@@ -232,7 +260,7 @@ export async function openPdfEditor(host, opts) {
         if (kind === "text") { content = el("div", { class: "pe-add-text", contenteditable: "true" }); content.innerHTML = st.html || esc(s("pdf_new_text")); }
         else if (kind === "image") content = el("img", { src: st.src, alt: "" });
         else { content = el("div", { class: "pe-shape" }); styleShape(content, st.shape); }
-        const frame = kind === "shape" && /^frame/.test(st.shape.kind);
+        const frame = kind === "shape" && isFrame(st.shape.kind);
         const node = el("div", { class: "pe-add pe-add-" + (kind === "shape" ? "shape" : kind) + (frame ? " pe-frame" : ""), style: { left: st.x + "px", top: st.y + "px", width: st.w + "px", height: st.h ? st.h + "px" : "auto" } }, content, handle, resize);
         node.addEventListener("pointerdown", () => select(kind === "text" ? content : node));
         // Cadre : le toucher passe au travers (on peut modifier le texte dessous) ; on le prend par ses poignées
@@ -254,24 +282,38 @@ export async function openPdfEditor(host, opts) {
         select(addBox(P, "image", { x: (P.W - w) / 2, y: P.H * 0.3, w, h: w * ((im.naturalHeight || 1) / (im.naturalWidth || 1)), src }).node);
         changed();
     } });
-    let shapeColor = "#1F2937", shapeWidth = 3;
+    let shapeColor = "#2341E6", shapeWidth = 3, shapeOutline = false;
+    const mini = (kind) => {
+        const box = el("span", { class: "pe-shape-ico" });
+        if (isFrame(kind)) { const f = el("span", { class: "pe-mini-frame" }); styleShape(f, { kind, color: "#374151", width: 2 }); box.appendChild(f); }
+        else { const f = el("span", { class: "pe-mini-shape" }); styleShape(f, { kind, color: "#374151" }); box.appendChild(f); }
+        return box;
+    };
     function shapePanel(keepOpen) {
-        const a = adds.find((x) => x.node === selected && x.kind === "shape");
-        const update = () => { if (a) { a.shape.color = shapeColor; a.shape.width = shapeWidth; styleShape(a.content, a.shape); changed(); } };
-        if (a) { shapeColor = a.shape.color; shapeWidth = a.shape.width; }
+        const cur = () => adds.find((x) => x.node === selected && x.kind === "shape");
+        const a = cur();
+        // La couleur, l'épaisseur et l'aspect s'appliquent à la forme choisie à ce moment-là
+        const update = () => { const b = cur(); if (b) { Object.assign(b.shape, { color: shapeColor, width: shapeWidth, outline: shapeOutline }); styleShape(b.content, b.shape); changed(); } };
+        if (a) { shapeColor = a.shape.color; shapeWidth = a.shape.width; shapeOutline = !!a.shape.outline; }
+        const place = (kind) => {
+            const P = visiblePage();
+            const m = 36;
+            const st = isFrame(kind) ? { x: m, y: m, w: P.W - 2 * m, h: P.H - 2 * m } : kind === "line" ? { x: P.W * 0.2, y: P.H * 0.5, w: P.W * 0.6, h: 12 } : { x: P.W * 0.35, y: P.H * 0.35, w: P.W * 0.3, h: P.W * 0.3 };
+            const b = addBox(P, "shape", { ...st, shape: { kind, color: shapeColor, width: shapeWidth, outline: shapeOutline } });
+            select(b.node); changed();
+        };
+        const pick = (kinds) => el("div", { class: "ed-grid pe-shape-grid" }, kinds.map((kind) => el("button", { type: "button", class: "ed-item pe-shape-pick", title: s("pe_shape_" + kind), "aria-label": s("pe_shape_" + kind), onClick: () => place(kind) }, mini(kind), el("small", {}, s("pe_shape_" + kind)))));
+        const outlineBtn = el("button", { type: "button", class: "ed-item" + (shapeOutline ? " on" : ""), onClick: () => { shapeOutline = !shapeOutline; outlineBtn.classList.toggle("on", shapeOutline); outlineBtn.textContent = s(shapeOutline ? "pe_outline" : "pe_filled"); update(); } }, s(shapeOutline ? "pe_outline" : "pe_filled"));
         const content = el("div", { class: "stack-s" },
-            el("div", { class: "ed-grid" }, SHAPES.map(([kind, icon]) => el("button", { type: "button", class: "ed-item pe-shape-pick", title: s("pe_shape_" + kind), onClick: () => {
-                const P = visiblePage();
-                const m = 36;
-                const st = kind.startsWith("frame") ? { x: m, y: m, w: P.W - 2 * m, h: P.H - 2 * m } : kind === "line" ? { x: P.W * 0.2, y: P.H * 0.5, w: P.W * 0.6, h: 14 } : { x: P.W * 0.35, y: P.H * 0.35, w: P.W * 0.3, h: kind === "circle" ? P.W * 0.3 : P.W * 0.18 };
-                const b = addBox(P, "shape", { ...st, shape: { kind, color: shapeColor, width: shapeWidth } });
-                select(b.node); changed();
-            } }, el("span", { class: "pe-shape-ico", style: kind === "frameR" ? { borderRadius: "6px" } : {} }, icon), el("small", {}, s("pe_shape_" + kind))))),
+            el("div", { class: "ed-lbl" }, s("pe_shapes")), pick(SHAPE_KINDS),
+            el("div", { class: "ed-lbl" }, s("pe_frames")), pick(FRAME_KINDS),
+            el("div", { class: "ed-row" }, el("span", { class: "ed-lbl" }, s("pe_shape_style")), outlineBtn),
             el("div", { class: "ed-lbl" }, s("pe_shape_color")),
             el("div", { class: "ed-swatches" }, COLORS.map((c) => el("button", { type: "button", class: "ed-swatch", style: { background: c }, "aria-label": c, onClick: () => { shapeColor = c; update(); } }))),
+            spectrum((c) => { shapeColor = c; update(); }, s, shapeColor),
             el("div", { class: "ed-row" }, el("span", { class: "ed-lbl" }, s("pe_shape_width")),
                 el("input", { type: "range", min: 1, max: 16, value: shapeWidth, class: "grow", onInput: (e) => { shapeWidth = +e.target.value; update(); } })));
-        if (keepOpen) { sh.hidePanel(); }
+        if (keepOpen) sh.hidePanel();
         sh.showPanel("shape", content);
     }
 
@@ -418,14 +460,19 @@ export async function openPdfEditor(host, opts) {
             drawRunsCanvas(c, runs, x + 4, y + 4 + size * 0.95, w - 8, a.content.style.textAlign, size * 1.25);
         } else {
             const d = a.shape, lw = Math.max(1, d.width || 3);
-            c.strokeStyle = d.color; c.fillStyle = d.color; c.lineWidth = lw;
+            c.strokeStyle = d.color; c.fillStyle = d.color; c.lineWidth = lw; c.setLineDash([]);
             const rr = (x1, y1, w1, h1, r) => { c.beginPath(); c.roundRect ? c.roundRect(x1, y1, w1, h1, r) : c.rect(x1, y1, w1, h1); };
             if (d.kind === "frame") c.strokeRect(x + lw / 2, y + lw / 2, w - lw, h - lw);
+            else if (d.kind === "frameT") { c.lineWidth = lw * 3; c.strokeRect(x + lw * 1.5, y + lw * 1.5, w - lw * 3, h - lw * 3); }
+            else if (d.kind === "frameD") { c.setLineDash([lw * 3, lw * 2]); c.strokeRect(x + lw / 2, y + lw / 2, w - lw, h - lw); c.setLineDash([]); }
             else if (d.kind === "frame2") { const t = Math.max(5, lw * 2) / 3; c.lineWidth = t; c.strokeRect(x + t / 2, y + t / 2, w - t, h - t); c.strokeRect(x + t * 2.5, y + t * 2.5, w - t * 5, h - t * 5); }
             else if (d.kind === "frameR") { rr(x + lw / 2, y + lw / 2, w - lw, h - lw, 22); c.stroke(); }
-            else if (d.kind === "rect") c.fillRect(x, y, w, h);
-            else if (d.kind === "circle") { c.beginPath(); c.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); c.fill(); }
-            else if (d.kind === "line") c.fillRect(x, y, w, lw);
+            else {
+                const p = new Path2D();
+                p.addPath(new Path2D(PATHS[d.kind] || PATHS.rect), new DOMMatrix([w / 100, 0, 0, h / 100, x, y]));
+                c.lineJoin = "round";
+                if (d.outline && d.kind !== "line") c.stroke(p); else c.fill(p);
+            }
         }
     }
 
