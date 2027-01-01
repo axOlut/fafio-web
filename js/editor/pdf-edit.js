@@ -1,5 +1,6 @@
-// Éditeur de pages : le document s'affiche exactement comme il sera imprimé, et chaque ligne de texte se touche
-// pour la modifier (effacer, remplacer, gras, taille, couleur…). On ajoute du texte, des images, des formes et des
+// Éditeur de pages : le document s'affiche exactement comme il sera imprimé, et chaque rubrique (titre, paragraphe,
+// liste entière) est une zone qu'on touche pour la modifier (effacer, réécrire, gras, taille, couleur…) et qu'on
+// déplace d'un bloc ; le texte ajouté garde la police de l'endroit où l'on écrit et repousse la suite. On ajoute du texte, des images, des formes et des
 // cadres, on les déplace et on les agrandit au doigt ; on change le fond d'une page (blanc, couleur, sa photo).
 // Deux sources : un fichier PDF (le fichier d'origine est gardé, seules les retouches sont ajoutées),
 // ou un document FAFIO dessiné par l'application (même rendu que l'aperçu).
@@ -31,14 +32,73 @@ const SHAPE_KINDS = ["rect", "roundRect", "circle", "triangle", "rightTri", "dia
 const FRAME_KINDS = ["frame", "frame2", "frameR", "frameD", "frameT"];
 const isFrame = (k) => /^frame/.test(k);
 
+// Début d'un point de liste : puce, tiret, « 1. », « a) », « iv. »
+const BULLET = /^([•●▪■◦○‣∙·›▸◆➤✓✔\-–—*]|\d{1,3}[.)]|[a-zA-Z][.)]|[ivxIVX]{1,4}[.)])$/;
+const MARK = /^\s*([•●▪■◦○‣∙·›▸◆➤✓✔\-–—*]|\d{1,3}[.)]|[a-zA-Z][.)]|[ivxIVX]{1,4}[.)]|[\uF000-\uF0FF\u25A0-\u25FF\u2022-\u2023])\s+/;
+
+/**
+ * Regroupe les lignes en rubriques : lignes voisines, même taille, même colonne (un titre plus grand reste seul ;
+ * les lignes d'un tableau, qui ont des voisines sur la même hauteur, restent chacune seule).
+ * Dans une rubrique, chaque paragraphe ou point de liste devient un « élément ».
+ */
+function blocksOf(lines, W) {
+    const L = lines.map((l, j) => ({ ...l, j, right: l.x + l.w }));
+    for (const l of L) l.solo = !L.some((o) => o !== l && Math.abs(o.base - l.base) < l.h * 0.5);
+    const order = L.slice().sort((a, b) => a.top - b.top || a.x - b.x);
+    const blocks = [];
+    const allBold = (l) => l.runs.every((r) => r.bold || !r.str.trim());
+    for (const l of order) {
+        let B = null;
+        for (let i = blocks.length - 1; i >= Math.max(0, blocks.length - 6) && !B; i--) {
+            const b = blocks[i], prev = b.lines[b.lines.length - 1];
+            const ok = l.solo && prev.solo
+                && l.top > prev.top + prev.h * 0.5 && l.top - prev.base < Math.max(prev.h, l.h) * 0.95
+                && Math.abs(l.h - prev.h) < Math.max(l.h, prev.h) * 0.18
+                && l.x < b.x + b.w - l.h && l.right > b.x
+                && !(b.lines.length === 1 && allBold(prev) && !allBold(l));
+            if (ok) B = b;
+        }
+        if (B) { B.lines.push(l); const r = Math.max(B.x + B.w, l.right); B.x = Math.min(B.x, l.x); B.w = r - B.x; }
+        else blocks.push({ lines: [l], x: l.x, w: l.w, top: l.top });
+    }
+    for (const B of blocks) {
+        const ls = B.lines, last = ls[ls.length - 1];
+        B.bottom = last.base + last.h * 0.3;
+        const mids = ls.map((l) => l.x + l.w / 2);
+        B.center = ls.length > 1 && Math.max(...mids) - Math.min(...mids) < ls[0].h * 0.8 && Math.max(...ls.map((l) => l.x)) - B.x > ls[0].h;
+        if (ls.length === 1) B.center = Math.abs(ls[0].x + ls[0].w / 2 - W / 2) < W * 0.04 && ls[0].w < W * 0.7;
+        // Éléments : un nouveau commence à chaque puce, après une ligne courte (fin de paragraphe) ou à un retrait
+        B.items = [];
+        let it = null;
+        ls.forEach((l, i) => {
+            const prev = ls[i - 1];
+            const mark = MARK.test(l.text);
+            const fresh = !it || mark || (!B.center && prev.right < B.x + B.w - l.h * 3 && !it.list) || (!B.center && !it.list && l.x - B.x > l.h * 0.8 && l.x - prev.x > l.h * 0.5);
+            if (fresh) { it = { lines: [l], list: mark, x: l.x }; B.items.push(it); }
+            else it.lines.push(l);
+        });
+        for (const it of B.items) {
+            const gaps = it.lines.slice(1).map((l, i) => l.base - it.lines[i].base);
+            it.lh = gaps.length ? gaps.sort((a, b) => a - b)[Math.floor(gaps.length / 2)] : it.lines[0].h * 1.2;
+            it.hang = it.list && it.lines[1] ? Math.max(0, it.lines[1].x - it.x) : 0;
+        }
+    }
+    return blocks;
+}
+
 /** Regroupe des morceaux de texte { x, base, w, h, str, … } (en px) en lignes. */
 function group(items) {
     items = items.filter((p) => p.str && p.h >= 2);
+    // puces dessinées avec une police de symboles : leur hauteur annoncée est parfois énorme, on la ramène à celle du texte
+    const hs = items.filter((p) => /[\p{L}\d]/u.test(p.str)).map((p) => p.h).sort((a, b) => a - b);
+    const med = hs[Math.floor(hs.length / 2)] || 12;
+    items = items.map((p) => (p.str.trim().length <= 2 && !/[\p{L}\d]/u.test(p.str) && p.h > med * 1.2 ? { ...p, h: med, w: Math.min(p.w, med) } : p));
     items.sort((a, b) => (Math.abs(a.base - b.base) < Math.min(a.h, b.h) * 0.35 ? a.x - b.x : a.base - b.base));
     const lines = [];
     for (const p of items) {
         const L = lines[lines.length - 1];
-        if (L && Math.abs(L.base - p.base) < Math.min(L.h, p.h) * 0.35 && p.x - (L.x + L.w) < L.h * 1.6 && p.x >= L.x + L.w - L.h * 0.6) {
+        const onlyMark = L && L.runs.length === 1 && (BULLET.test(L.runs[0].str.trim()) || (L.runs[0].str.trim().length === 1 && !/[\p{L}\d]/u.test(L.runs[0].str)));
+        if (L && Math.abs(L.base - p.base) < Math.min(L.h, p.h) * 0.35 && p.x - (L.x + L.w) < L.h * (onlyMark ? 4 : 1.6) && p.x >= L.x + L.w - L.h * 0.6) {
             const gap = p.x - (L.x + L.w);
             if (gap > L.h * 0.15 && !/\s$/.test(L.runs[L.runs.length - 1].str) && !/^\s/.test(p.str)) L.runs.push({ ...p, str: " " });
             L.runs.push(p);
@@ -88,7 +148,7 @@ export async function openPdfEditor(host, opts) {
                 const tx = L.Util.transform(vp.transform, it.transform);
                 if (Math.abs(tx[1]) > 0.01) continue;
                 const st = tc.styles[it.fontName] || {};
-                items.push({ x: tx[4], base: tx[5], h: Math.hypot(tx[2], tx[3]), w: it.width * vp.scale, str: it.str, fontName: it.fontName, family: FAM(st.fontFamily || "") });
+                items.push({ x: tx[4], base: tx[5], h: Math.hypot(tx[2], tx[3]), w: it.width * vp.scale, str: it.str.replace(/^\s*[\uF000-\uF0FF]\s*$/, "•"), fontName: it.fontName, family: FAM(st.fontFamily || "") });
             }
             lines = group(items);
         } else {
@@ -100,23 +160,229 @@ export async function openPdfEditor(host, opts) {
         const box = el("div", { class: "pe-box" }, sheet);
         sheet.appendChild(bgLayer);
         wrapAll.appendChild(box);
-        const P = { i, el: sheet, box, W, H, vp, page, bgLayer, lines: [], bg: { kind: "orig" }, rendered: false };
-        lines.forEach((ln, j) => {
-            const fam = fromPdf ? ln.runs[0].family : ln.runs[0].family;
-            const cover = el("div", { class: "pe-cover", hidden: true, style: { left: ln.x - 1 + "px", top: ln.top - 1 + "px", width: ln.w + 3 + "px", height: ln.h * 1.18 + 2 + "px" } });
-            const node = el("div", { class: "pe-line", contenteditable: "true", spellcheck: "false", "data-id": `${i}-${j}`,
-                style: { left: ln.x + "px", top: ln.top + "px", minWidth: ln.w + "px", height: ln.h * 1.18 + "px", fontSize: ln.h + "px", lineHeight: ln.h * 1.18 + "px", fontFamily: fam } });
-            // Document FAFIO : on connaît la police, la graisse et la couleur exactes de chaque morceau
-            const html = fromPdf ? esc(ln.text) : ln.runs.map((r) => `<span style="font-family:${r.family.replace(/"/g, "'")};font-size:${r.h}px;font-weight:${r.bold ? 700 : 400};font-style:${r.italic ? "italic" : "normal"};--c:${r.color}">${esc(r.str)}</span>`).join("");
-            node.innerHTML = html;
-            const line = { ...ln, fam, node, cover, edited: false, bold: !!ln.runs[0].bold, italic: !!ln.runs[0].italic, color: ln.runs[0].color || "#000", bg: "#fff", orig: html, fontName: ln.runs[0].fontName };
-            node.addEventListener("input", () => { markEdited(P, line); changed(); });
-            node.addEventListener("focus", () => select(node));
-            node.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
-            sheet.append(cover, node);
-            P.lines.push(line);
-        });
+        const P = { i, el: sheet, box, W, H, vp, page, bgLayer, lines, blocks: [], bg: { kind: "orig" }, rendered: false };
+        const solos = lines.filter((l) => !lines.some((o) => o !== l && Math.abs(o.base - l.base) < l.h * 0.5) && l.w > W * 0.3);
+        P.textRight = solos.length ? Math.max(...solos.map((l) => l.x + l.w)) : 0;
+        blocksOf(lines, W).forEach((B, j) => P.blocks.push(makeBlock(P, B, j)));
         pages.push(P);
+    }
+
+    // ---------- Rubriques : une zone modifiable par titre, paragraphe ou liste
+    function runHtml(l) {
+        // Document FAFIO : on connaît la police, la graisse et la couleur exactes de chaque morceau
+        if (!fromPdf) return l.runs.map((r) => `<span style="font-family:${r.family.replace(/"/g, "'")};font-size:${r.h}px;font-weight:${r.bold ? 700 : 400};font-style:${r.italic ? "italic" : "normal"};--c:${r.color}">${esc(r.str)}</span>`).join("");
+        return `<span style="font-size:${l.h}px">${esc(l.text)}</span>`;
+    }
+    function blockHtml(B) {
+        let top = B.top;
+        return B.items.map((it) => {
+            const first = it.lines[0];
+            const gap = Math.max(0, first.top - top);
+            top = it.lines[it.lines.length - 1].base + it.lh - first.h * 0.88;
+            const parts = it.lines.map((l, i) => {
+                let h = `<span data-l="${l.j}">${runHtml(l)}</span>`;
+                const next = it.lines[i + 1];
+                if (next) h += /-$/.test(l.text) && /^[a-zà-ÿ]/.test(next.text) ? "" : " ";
+                return h;
+            }).join("");
+            const style = `margin:${gap}px 0 0 ${it.x - B.x + it.hang}px;line-height:${it.lh}px;${it.hang ? `text-indent:-${it.hang}px;` : ""}`;
+            return `<div class="pe-it" style="${style}">${parts}</div>`;
+        }).join("");
+    }
+    function makeBlock(P, B, j) {
+        const l0 = B.lines[0];
+        const txtRun = B.lines.flatMap((l) => l.runs).find((r) => /[\p{L}\d]/u.test(r.str)) || l0.runs[0];
+        const wrap = B.w > P.W * 0.45 || B.lines.length > 1 || B.items.some((it) => it.list);
+        // une rubrique qui s'allonge se replie à la marge droite du texte de la page (comme dans Word)
+        const width = B.center ? B.w : Math.max(B.w, (P.textRight || B.x + B.w) - B.x);
+        const cover = el("div", { class: "pe-cover", hidden: true, style: { left: B.x - 2 + "px", top: B.top - 2 + "px", width: B.w + 5 + "px", height: B.bottom - B.top + 4 + "px" } });
+        const node = el("div", { class: "pe-line pe-block" + (wrap ? "" : " nowrap"), contenteditable: "true", spellcheck: "false", "data-id": `${P.i}-${j}`,
+            style: { left: B.x + "px", top: B.top + "px", [wrap ? "width" : "minWidth"]: (wrap ? width + l0.h * 0.4 : B.w) + "px", fontSize: l0.h + "px", fontFamily: txtRun.family, textAlign: B.center ? "center" : "" } });
+        const html = blockHtml(B);
+        node.innerHTML = html;
+        const b = { ...B, P, home: P, j, node, cover, edited: false, dx: 0, dy: 0, ord: null, color: l0.runs[0].color || "#000", bg: "#fff", orig: html, fixed: B.top > P.H * 0.93 || B.bottom < P.H * 0.07, fam: txtRun.family };
+        node.addEventListener("focus", () => { if (!b.h0) b.h0 = node.offsetHeight; select(node); });
+        node.addEventListener("input", (e) => {
+            if (e.inputType === "insertParagraph") continueList(node);
+            markEdited(b); relayout(); changed();
+        });
+        P.el.append(cover, node);
+        return b;
+    }
+    // Entrée dans une liste : le nouveau point reçoit la puce ou le numéro suivant, dans le même style
+    function continueList(node) {
+        const sel = getSelection();
+        let cur = sel.anchorNode;
+        while (cur && cur.parentNode !== node) cur = cur.parentNode;
+        const prev = cur && cur.previousElementSibling;
+        if (!prev || (cur.textContent || "").trim()) return;
+        const m = MARK.exec(prev.textContent || "");
+        if (!m) return;
+        const mk = m[1];
+        let next = mk;
+        if (/^\d+$/.test(mk.slice(0, -1))) next = +mk.slice(0, -1) + 1 + mk.slice(-1);
+        else if (/^[a-y][.)]$/i.test(mk)) next = String.fromCharCode(mk.charCodeAt(0) + 1) + mk.slice(-1);
+        document.execCommand("insertText", false, next + " ");
+    }
+    const allBlocks = () => pages.flatMap((P) => P.blocks);
+    const shown = (b) => b.edited || b.dx || b.dy || b.P !== b.home;
+    const inFlow = (b) => !b.fixed && !b.dx && !b.dy;
+
+    // ---------- Texte qui grandit ou rétrécit : la suite de la page (texte, bandeaux, images) monte ou descend
+    // par bandes ; document FAFIO : ce qui ne tient plus passe en haut de la page suivante (page ajoutée au besoin).
+    function rowBlank(P, y) {
+        if (!P.canvas) return false;
+        try {
+            const R = P.R, d = P.canvas.getContext("2d", { willReadFrequently: true }).getImageData(0, Math.max(0, Math.round(y * R)), P.canvas.width, 1).data;
+            let lo = 765, hi = 0;
+            for (let i = 0; i < d.length; i += 12) { const v = d[i] + d[i + 1] + d[i + 2]; if (v < lo) lo = v; if (v > hi) hi = v; }
+            return hi - lo < 45;
+        } catch (e) { return false; }
+    }
+    function bandsOf(P) {
+        if (P.bands) return P.bands;
+        const geo = P.blocks.filter((b) => !b.fixed).sort((a, b) => a.top - b.top);
+        const lowFixed = P.blocks.filter((b) => b.fixed && b.top > P.H / 2).map((b) => b.top - 6);
+        P.limit = Math.min(P.H * 0.95, ...lowFixed);
+        const bands = [];
+        geo.forEach((b, i) => {
+            const prev = geo[i - 1];
+            const from = prev ? Math.max(prev.bottom + 1, prev.top + 2) : Math.max(0, b.top - 6);
+            // coupe sur une rangée vide juste au-dessus de la rubrique (un bandeau de titre reste entier)
+            let cut = from;
+            for (let y = Math.floor(b.top) - 1; y > from; y--) if (rowBlank(P, y)) { cut = y; break; }
+            if (bands.length) bands[bands.length - 1].y1 = cut;
+            bands.push({ b, y0: cut, y1: b.bottom + 2, home: P, i });
+        });
+        for (const bd of bands) bd.h = Math.max(1, bd.y1 - bd.y0);
+        P.flowTop = bands.length ? bands[0].y0 : P.H * 0.08;
+        if (P.canvas) P.bands = bands;
+        return bands;
+    }
+    let warned = false;
+    function relayout() {
+        let carry = [];
+        for (let pi = 0; pi < pages.length || carry.length; pi++) {
+            if (pi >= pages.length) { if (fromPdf) break; addPage(); }
+            const P = pages[pi];
+            const own = bandsOf(P).slice().sort((a, b) => (a.b.ord ?? a.i) - (b.b.ord ?? b.i));
+            const list = [...carry, ...own];
+            carry = [];
+            const limit = P.limit || P.H * 0.95;
+            let y = own.length ? P.flowTop : Math.max(P.flowTop || 0, P.H * 0.08);
+            const placed = [];
+            for (let i = 0; i < list.length; i++) {
+                const bd = list[i], b = bd.b;
+                const grow = b.edited && b.h0 && inFlow(b) ? b.node.offsetHeight - b.h0 : 0;
+                const h = Math.max(2, bd.h + grow);
+                if (!fromPdf && placed.length && y + h > limit + 1) { carry = list.slice(i); break; }
+                if (fromPdf && y + h > limit + 1 && grow > 0 && !warned) { warned = true; toast(s("pe_no_room")); }
+                placed.push({ bd, y });
+                y += h;
+            }
+            const same = placed.every((x) => x.bd.home === P && Math.abs(x.y - x.bd.y0) < 0.5) && placed.length === own.length;
+            P.comp = same ? null : placed;
+            for (const { bd, y: yy } of placed) if (inFlow(bd.b)) place(bd.b, P, yy + (bd.b.top - bd.y0));
+            for (const b of P.blocks) if (!inFlow(b)) place(b, P, b.top + b.dy);
+            drawComp(P);
+        }
+        // pages ajoutées devenues vides
+        for (let i = pages.length - 1; i >= 0 && pages[i].extra; i--) {
+            const P = pages[i];
+            if (allBlocks().some((b) => b.P === P) || adds.some((a) => a.page === i)) break;
+            P.box.remove(); pages.pop();
+        }
+        for (const b of allBlocks()) show(b);
+        if (selected) showBar();
+    }
+    function place(b, P, top) {
+        if (b.P !== P) { b.P = P; P.el.appendChild(b.node); }
+        b.node.style.left = b.x + b.dx + "px";
+        b.node.style.top = top + "px";
+    }
+    // La page recomposée : bandes copiées de la page d'origine à leur nouvelle place, anciens textes recouverts
+    function composeInto(c, P, srcOf, R) {
+        const bgc = P.compBg || "#fff";
+        c.fillStyle = bgc;
+        c.fillRect(0, P.flowTop * R, P.W * R, ((P.limit || P.H) - P.flowTop) * R);
+        for (const { bd, y } of P.comp) {
+            const src = srcOf(bd.home);
+            if (!src) continue;
+            const Rs = src.width / bd.home.W;
+            c.drawImage(src, 0, bd.y0 * Rs, bd.home.W * Rs, bd.h * Rs, 0, y * R, P.W * R, bd.h * R);
+            for (const o of bd.home.blocks) if (shown(o) && o.top >= bd.y0 - 1 && o.bottom <= bd.y1 + 1) {
+                c.fillStyle = o.bg; c.fillRect((o.x - 2) * R, (y + o.top - bd.y0 - 2) * R, (o.w + 5) * R, (o.bottom - o.top + 4) * R);
+            }
+        }
+    }
+    function drawComp(P) {
+        if (!P.comp) { if (P.compCv) P.compCv.hidden = true; return; }
+        const base = P.canvas;
+        const R = base ? base.width / P.W : 2;
+        if (!P.compCv) { P.compCv = el("canvas", { class: "pe-canvas pe-comp" }); P.el.insertBefore(P.compCv, P.bgLayer.nextSibling); }
+        const cv = P.compCv;
+        cv.hidden = false;
+        cv.width = Math.round(P.W * R); cv.height = Math.round(P.H * R);
+        const c = cv.getContext("2d");
+        if (base) c.drawImage(base, 0, 0); else { c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height); }
+        if (base && !P.compBg) {
+            // couleur du papier : la plus fréquente de la page
+            const d = base.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, base.width, base.height).data;
+            const hist = new Map(); let best = 0, key = 0;
+            for (let i = 0; i < d.length; i += 4 * 97) { const kk = (d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | d[i + 2] >> 3; const v = (hist.get(kk) || 0) + 1; hist.set(kk, v); if (v > best) { best = v; key = kk; } }
+            P.compBg = `rgb(${(key >> 10 & 31) * 8 + 4},${(key >> 5 & 31) * 8 + 4},${(key & 31) * 8 + 4})`;
+        }
+        composeInto(c, P, (H) => H.canvas, R);
+        cv.style.visibility = P.bg.kind === "orig" ? "" : "hidden";
+    }
+    function addPage() {
+        const W = pages[0].W, H = pages[0].H;
+        const sheet = el("div", { class: "pe-page", style: { width: W + "px", height: H + "px", background: "#fff" } });
+        const bgLayer = el("div", { class: "pe-bg", hidden: true });
+        sheet.appendChild(bgLayer);
+        const box = el("div", { class: "pe-box" }, sheet);
+        wrapAll.appendChild(box);
+        const P = { i: pages.length, el: sheet, box, W, H, bgLayer, lines: [], blocks: [], bands: [], flowTop: Math.min(...pages.filter((q) => q.i > 0 && q.flowTop).map((q) => q.flowTop), H * 0.12), limit: pages[pages.length - 1].limit || H * 0.93, bg: { kind: "orig" }, rendered: true, extra: true };
+        pages.push(P);
+        fit();
+        return P;
+    }
+
+    // ---------- Petite barre d'une rubrique : ✥ glisser, ↑ ↓ échanger avec la rubrique voisine
+    const bar = el("div", { class: "pe-bbar", contenteditable: "false" });
+    const barBtn = (txt, label, fn) => el("button", { type: "button", class: "pe-bb", "aria-label": label, title: label, onPointerdown: (e) => { e.preventDefault(); fn(e); } }, txt);
+    const selBlock = () => allBlocks().find((b) => b.node === selected);
+    bar.append(
+        barBtn("✥", s("ed_move"), (e) => dragBlock(e)),
+        barBtn("↑", s("pe_up"), () => swapBlock(-1)),
+        barBtn("↓", s("pe_down"), () => swapBlock(1)));
+    function showBar() {
+        const b = selBlock();
+        if (!b) { bar.remove(); return; }
+        b.P.el.appendChild(bar);
+        bar.style.left = b.node.offsetLeft + "px";
+        bar.style.top = b.node.offsetTop + "px";
+        bar.style.transform = `translateY(-100%) scale(${1 / k})`;
+    }
+    function dragBlock(e) {
+        const b = selBlock(); if (!b) return;
+        const x0 = e.clientX, y0 = e.clientY, dx0 = b.dx, t0 = parseFloat(b.node.style.top) - b.top;
+        const home = b.P === b.home; // une rubrique passée à la page suivante ne se glisse que de côté
+        markEdited(b);
+        const move = (ev) => { b.dx = dx0 + (ev.clientX - x0) / k; if (home) b.dy = t0 + (ev.clientY - y0) / k; if (!b.dy && !b.dx) b.dy = 0.01; relayout(); };
+        const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); changed(); };
+        addEventListener("pointermove", move); addEventListener("pointerup", up);
+    }
+    function swapBlock(dir) {
+        const a = selBlock(); if (!a) return;
+        const P = a.home;
+        if (!inFlow(a) || a.P !== P) { toast(s(dir < 0 ? "pe_top" : "pe_bottom")); return; }
+        const own = bandsOf(P).slice().sort((x, y) => (x.b.ord ?? x.i) - (y.b.ord ?? y.i));
+        own.forEach((bd, i) => { bd.b.ord = i; });
+        const i = own.findIndex((bd) => bd.b === a), o = own[i + dir];
+        if (!o) { toast(s(dir < 0 ? "pe_top" : "pe_bottom")); return; }
+        [a.ord, o.b.ord] = [o.b.ord, a.ord];
+        relayout(); changed();
     }
 
     // Rendu des pages (PDF : à l'approche, pour économiser la mémoire ; FAFIO : déjà dessinées)
@@ -131,14 +397,17 @@ export async function openPdfEditor(host, opts) {
             const vp2 = P.page.getViewport({ scale: K * R });
             cv = el("canvas", { class: "pe-canvas", width: Math.round(vp2.width), height: Math.round(vp2.height) });
             await P.page.render({ canvasContext: cv.getContext("2d"), viewport: vp2 }).promise;
-            for (const ln of P.lines) {
+            for (const b of P.blocks) for (const ln of b.lines) {
                 try {
-                    const f = P.page.commonObjs.has(ln.fontName) ? P.page.commonObjs.get(ln.fontName) : null;
+                    const fn = ln.runs[0].fontName;
+                    const f = P.page.commonObjs.has(fn) ? P.page.commonObjs.get(fn) : null;
                     const nm = (f && (f.name || f.loadedName)) || "";
-                    ln.bold = !!(f && f.bold) || /bold|black|heavy|semibold/i.test(nm);
-                    ln.italic = !!(f && f.italic) || /italic|oblique/i.test(nm);
-                    if (!ln.edited) { ln.node.style.fontWeight = ln.bold ? "700" : "400"; ln.node.style.fontStyle = ln.italic ? "italic" : "normal"; }
+                    const bold = !!(f && f.bold) || /bold|black|heavy|semibold/i.test(nm);
+                    const italic = !!(f && f.italic) || /italic|oblique/i.test(nm);
+                    const span = !b.edited && b.node.querySelector(`[data-l="${ln.j}"]`);
+                    if (span) { span.style.fontWeight = bold ? "700" : "400"; span.style.fontStyle = italic ? "italic" : "normal"; }
                 } catch (e) { /* police inconnue */ }
+                if (!b.edited) b.orig = b.node.innerHTML;
             }
         } else {
             cv = opts.doc.pages[P.i];
@@ -146,15 +415,17 @@ export async function openPdfEditor(host, opts) {
         }
         P.canvas = cv; P.R = cv.width / P.W;
         P.el.prepend(cv);
+        P.bands = null;
         applyBg(P);
+        if (P.comp || P.blocks.some((b) => shown(b) || b.ord != null)) relayout();
     }
 
-    function sample(P, ln) {
+    function sample(P, b) {
         if (!P.canvas) return;
         const c = P.canvas.getContext("2d", { willReadFrequently: true });
         const R = P.R;
-        const x = Math.max(0, Math.floor((ln.x - 2) * R)), y = Math.max(0, Math.floor(ln.top * R));
-        const w = Math.max(2, Math.floor((ln.w + 4) * R)), h = Math.max(2, Math.floor(ln.h * 1.1 * R));
+        const x = Math.max(0, Math.floor((b.x - 2) * R)), y = Math.max(0, Math.floor(b.top * R));
+        const w = Math.max(2, Math.floor((b.w + 4) * R)), h = Math.max(2, Math.floor((b.bottom - b.top) * R));
         const d = c.getImageData(x, y, Math.min(w, P.canvas.width - x), Math.min(h, P.canvas.height - y)).data;
         let light = [0, 0, 0, -1], dark = [0, 0, 0, 999];
         const hist = new Map();
@@ -168,45 +439,46 @@ export async function openPdfEditor(host, opts) {
         let best = 0, bgKey = 0;
         for (const [key, v] of hist) if (v > best) { best = v; bgKey = key; }
         const bg = [(bgKey >> 10 & 31) * 8 + 4, (bgKey >> 5 & 31) * 8 + 4, (bgKey & 31) * 8 + 4];
-        const hex = (r, g, b) => "#" + [r, g, b].map((v) => Math.min(255, Math.max(0, v)).toString(16).padStart(2, "0")).join("");
-        ln.bg = hex(...bg);
-        if (fromPdf) { const fg = bg[0] * 0.299 + bg[1] * 0.587 + bg[2] * 0.114 > 128 ? dark : light; ln.color = hex(fg[0], fg[1], fg[2]); }
+        const hex = (r, g, b2) => "#" + [r, g, b2].map((v) => Math.min(255, Math.max(0, v)).toString(16).padStart(2, "0")).join("");
+        b.bg = hex(...bg);
+        if (fromPdf) { const fg = bg[0] * 0.299 + bg[1] * 0.587 + bg[2] * 0.114 > 128 ? dark : light; b.color = hex(fg[0], fg[1], fg[2]); }
+        b.sampled = true;
     }
-    function showLine(ln, withCover) {
-        ln.node.classList.add("edited");
-        if (fromPdf) ln.node.style.color = ln.color;
-        ln.node.style.background = withCover ? ln.bg : "transparent";
-        ln.cover.hidden = !withCover;
-        if (withCover) ln.cover.style.background = ln.bg;
+    // Rubrique affichée par-dessus la page : sa place d'origine est recouverte, le texte est visible (où qu'il soit)
+    function show(b) {
+        const orig = b.home.bg.kind === "orig";
+        const on = shown(b) || !orig;
+        if (on && orig && !b.sampled) sample(b.home, b);
+        b.node.classList.toggle("edited", on);
+        if (fromPdf) b.node.style.color = on ? b.color : "";
+        const inComp = !!b.home.comp && !b.fixed;
+        const opaque = on && orig && !b.dx && !b.dy && b.P === b.home && !inComp;
+        b.node.style.background = opaque ? b.bg : "transparent";
+        b.cover.hidden = !(on && orig) || inComp;
+        if (on && orig) b.cover.style.background = b.bg;
     }
-    function markEdited(P, ln) {
-        if (ln.edited) return;
-        ln.edited = true;
-        if (P.bg.kind === "orig") { sample(P, ln); showLine(ln, true); }
+    function markEdited(b) {
+        if (b.edited) return;
+        b.edited = true;
+        show(b);
     }
     function select(node) {
         sh.screen.querySelectorAll(".pe-sel").forEach((x) => x.classList.remove("pe-sel"));
         selected = node;
         if (node) (node.closest(".pe-add") || node).classList.add("pe-sel");
         if (node && node.closest(".pe-add-shape") && sh.bar.querySelector('[data-p="shape"]')) shapePanel(true);
+        showBar();
     }
 
     // ---------- Fond de page : l'original, blanc, une couleur ou sa photo (les textes restent par-dessus)
     function applyBg(P) {
         const orig = P.bg.kind === "orig";
         if (P.canvas) P.canvas.style.visibility = orig ? "" : "hidden";
+        if (P.compCv) P.compCv.style.visibility = orig ? "" : "hidden";
         P.bgLayer.hidden = orig;
         P.bgLayer.style.background = P.bg.kind === "color" ? P.bg.color : "#fff";
         P.bgLayer.style.backgroundImage = P.bg.kind === "image" ? `url("${P.bg.src}")` : "";
-        for (const ln of P.lines) {
-            if (orig) {
-                if (ln.edited) showLine(ln, true);
-                else { ln.node.classList.remove("edited"); ln.node.style.background = ""; ln.cover.hidden = true; if (fromPdf) ln.node.style.color = ""; }
-            } else {
-                if (fromPdf && !ln.edited) sample(P, ln);
-                showLine(ln, false);
-            }
-        }
+        for (const b of P.blocks) { if (!orig && fromPdf && !b.sampled) sample(P, b); show(b); }
     }
     const bgInput = el("input", { type: "file", accept: "image/*", hidden: true, onChange: async (e) => {
         const f = e.target.files[0]; e.target.value = "";
@@ -319,31 +591,43 @@ export async function openPdfEditor(host, opts) {
         if (!selected) { toast(s("pdf_pick_first")); return; }
         const add = adds.find((a) => a.node === selected || a.content === selected);
         if (add) { add.node.remove(); adds.splice(adds.indexOf(add), 1); select(null); changed(); return; }
-        for (const P of pages) for (const ln of P.lines) if (ln.node === selected) { markEdited(P, ln); ln.node.innerHTML = ""; changed(); return; }
+        const b = allBlocks().find((x) => x.node === selected);
+        if (b) { markEdited(b); b.node.innerHTML = ""; relayout(); changed(); }
     }
 
     // ---------- État : sauvegarde automatique, annuler / rétablir
     const serialize = () => ({
-        v: 2,
-        edits: pages.flatMap((P) => P.lines.filter((l) => l.edited).map((l) => ({ id: l.node.dataset.id, html: l.node.innerHTML, bg: l.bg, color: l.color, align: l.node.style.textAlign || "" }))),
+        v: 3,
+        edits: allBlocks().filter((b) => b.edited || b.dx || b.dy || b.ord != null).map((b) => ({ id: b.node.dataset.id, html: b.edited ? b.node.innerHTML : null, bg: b.bg, color: b.color, align: b.node.style.textAlign || "", dx: b.dx, dy: b.dy, ord: b.ord })),
         adds: adds.map((a) => ({ page: a.page, kind: a.kind, x: a.node.offsetLeft, y: a.node.offsetTop, w: a.node.offsetWidth, h: a.node.offsetHeight, html: a.kind === "text" ? a.content.innerHTML : null, src: a.kind === "image" ? a.content.src : null, shape: a.shape })),
         bgs: pages.map((P) => (P.bg.kind === "orig" ? null : P.bg)),
     });
     function apply(st) {
-        for (const P of pages) for (const ln of P.lines) {
-            ln.edited = false; ln.cover.hidden = true; ln.node.classList.remove("edited");
-            ln.node.style.color = ""; ln.node.style.background = ""; ln.node.style.textAlign = ""; ln.node.innerHTML = ln.orig;
+        for (const b of allBlocks()) {
+            Object.assign(b, { edited: false, dx: 0, dy: 0, ord: null });
+            b.node.innerHTML = b.orig; b.node.style.textAlign = b.center ? "center" : "";
         }
         adds.splice(0).forEach((a) => a.node.remove());
         pages.forEach((P, i) => { P.bg = (st.bgs && st.bgs[i]) || { kind: "orig" }; });
         for (const e of st.edits || []) {
             const [pi, li] = e.id.split("-").map(Number);
-            const P = pages[pi], ln = P && P.lines[li];
-            if (!ln) continue;
-            ln.edited = true; ln.bg = e.bg; ln.color = e.color;
-            ln.node.innerHTML = e.html; ln.node.style.textAlign = e.align || "";
+            const P = pages[pi];
+            if (!P) continue;
+            if ((st.v || 2) < 3) {
+                // ancienne version (une zone par ligne) : la ligne retouchée est reprise dans sa rubrique
+                const b = P.blocks.find((x) => x.lines.some((l) => l.j === li));
+                const span = b && b.node.querySelector(`[data-l="${li}"]`);
+                if (!span) continue;
+                span.innerHTML = e.html; b.edited = true; b.bg = e.bg; b.color = e.color || b.color; b.sampled = !!e.bg;
+                continue;
+            }
+            const b = P.blocks[li];
+            if (!b) continue;
+            Object.assign(b, { edited: e.html != null, bg: e.bg, color: e.color || b.color, dx: e.dx || 0, dy: e.dy || 0, ord: e.ord ?? null, sampled: !!e.bg });
+            if (e.html != null) { b.node.innerHTML = e.html; b.node.style.textAlign = e.align || ""; }
         }
         pages.forEach((P) => { if (P.rendered || !fromPdf) applyBg(P); });
+        relayout();
         for (const a of st.adds || []) if (pages[a.page]) addBox(pages[a.page], a.kind, a);
     }
     const past = [], future = [];
@@ -354,7 +638,7 @@ export async function openPdfEditor(host, opts) {
     const jump = (from, to) => { snap(); if (!from.length) return; to.push(last); last = from.pop(); apply(JSON.parse(last)); flush(); };
 
     // ---------- Barre d'outils (les outils de Word, sur la vraie page)
-    const fmt = formatTools(sh, s, (ed) => { for (const P of pages) for (const ln of P.lines) if (ln.node === ed) markEdited(P, ln); changed(); });
+    const fmt = formatTools(sh, s, (ed) => { const b = allBlocks().find((x) => x.node === ed || x.node.contains(ed)); if (b) { markEdited(b); relayout(); } changed(); });
     sh.setTools([
         sh.btn("undo", s("ed_undo"), () => jump(past, future)), sh.btn("redo", s("ed_redo"), () => jump(future, past)), el("span", { class: "ed-sep" }),
         sh.btn("text", s("pdf_add_text"), () => { const P = visiblePage(); const a = addBox(P, "text", { x: P.W * 0.2, y: P.H * 0.4, w: P.W * 0.6 }); select(a.content); a.content.focus(); document.execCommand("selectAll"); changed(); }),
@@ -378,7 +662,46 @@ export async function openPdfEditor(host, opts) {
         }
         return runs;
     };
-    const visibleLines = (P) => P.lines.filter((l) => P.bg.kind !== "orig" || l.edited);
+    const visible = (b) => shown(b) || b.home.bg.kind !== "orig";
+    const fontOf = (r) => `${r.italic ? "italic " : ""}${r.bold ? "700 " : "400 "}${r.size}px ${r.fam}`;
+    // Morceaux de texte tels qu'ils s'affichent à l'écran (retours à la ligne compris), en px de page
+    function fragments(node, sheetEl) {
+        const sr = sheetEl.getBoundingClientRect(), out = [], range = document.createRange();
+        const w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        for (let t = w.nextNode(); t; t = w.nextNode()) {
+            const txt = t.nodeValue;
+            if (!txt || !txt.trim()) continue;
+            const cs = getComputedStyle(t.parentElement);
+            const st = { fam: cs.fontFamily, bold: parseInt(cs.fontWeight, 10) >= 600, italic: cs.fontStyle === "italic", size: parseFloat(cs.fontSize), color: cssHex(cs.color), u: /underline/.test(cs.textDecorationLine) };
+            const re = /\S+\s*|\s+/g;
+            let m, cur = null;
+            while ((m = re.exec(txt))) {
+                range.setStart(t, m.index); range.setEnd(t, m.index + m[0].length);
+                const r = range.getClientRects()[0];
+                if (!r) continue;
+                const top = (r.top - sr.top) / k, left = (r.left - sr.left) / k;
+                if (cur && Math.abs(cur.top - top) < 1) cur.text += m[0];
+                else { cur = { ...st, text: m[0], x: left, top, h: r.height / k }; out.push(cur); }
+            }
+        }
+        const c = document.createElement("canvas").getContext("2d");
+        for (const f of out) {
+            c.font = fontOf(f);
+            const mm = c.measureText("Hg");
+            const asc = mm.fontBoundingBoxAscent || f.size * 0.8, desc = mm.fontBoundingBoxDescent || f.size * 0.2;
+            f.base = f.top + (f.h - (asc + desc)) / 2 + asc;
+            f.text = f.text.replace(/\u00a0/g, " ").replace(/\s+$/, "");
+        }
+        return out.filter((f) => f.text);
+    }
+    function drawFragsCanvas(c, frags) {
+        c.textBaseline = "alphabetic"; c.textAlign = "left";
+        for (const f of frags) {
+            c.font = fontOf(f); c.fillStyle = f.color;
+            c.fillText(f.text, f.x, f.base);
+            if (f.u) c.fillRect(f.x, f.base + f.size * 0.12, c.measureText(f.text).width, Math.max(0.8, f.size / 16));
+        }
+    }
     async function save(fmt) {
         flush();
         if (opts.gate && !(await opts.gate(fmt, pages.length))) return;
@@ -399,19 +722,18 @@ export async function openPdfEditor(host, opts) {
         for (const P of pages) {
             const src = hi.pages[P.i];
             const cv = document.createElement("canvas");
-            cv.width = src.width; cv.height = src.height;
+            cv.width = src ? src.width : Math.round(P.W * sc); cv.height = src ? src.height : Math.round(P.H * sc);
             const c = cv.getContext("2d");
-            if (P.bg.kind === "orig") c.drawImage(src, 0, 0);
+            if (!src) { c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height); }
+            if (P.bg.kind === "orig") { if (src) c.drawImage(src, 0, 0); if (P.comp) composeInto(c, P, (H) => hi.pages[H.i], sc); }
             else {
                 c.fillStyle = P.bg.kind === "color" ? P.bg.color : "#fff";
                 c.fillRect(0, 0, cv.width, cv.height);
                 if (P.bg.kind === "image") await drawCover(c, P.bg.src, cv.width, cv.height);
             }
             c.save(); c.scale(sc, sc);
-            for (const ln of visibleLines(P)) {
-                if (P.bg.kind === "orig") { c.fillStyle = ln.bg; c.fillRect(ln.x - 1.5, ln.top - 1, ln.w + 4, ln.h * 1.18 + 2.5); }
-                drawRunsCanvas(c, runsOf(ln.node), ln.x, ln.base, Math.max(ln.w, ln.node.offsetWidth), ln.node.style.textAlign);
-            }
+            for (const b of P.blocks) if (visible(b) && P.bg.kind === "orig" && !(P.comp && !b.fixed)) { c.fillStyle = b.bg; c.fillRect(b.x - 1.5, b.top - 1, b.w + 4, b.bottom - b.top + 2.5); }
+            for (const b of allBlocks()) if (b.P === P && visible(b)) drawFragsCanvas(c, fragments(b.node, P.el));
             for (const a of adds.filter((x) => x.page === P.i)) await drawAddCanvas(c, a);
             c.restore();
             if (opts.mark) {
@@ -523,8 +845,8 @@ export async function openPdfEditor(host, opts) {
         const rect = (P, x, y, w, h) => { const [x1, y1] = pt(P, x, y + h), [x2, y2] = pt(P, x + w, y); return { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) }; };
         for (const P of pages) {
             const pageAdds = adds.filter((a) => a.page === P.i);
-            const lines = visibleLines(P);
-            if (!lines.length && !pageAdds.length && P.bg.kind === "orig") continue;
+            const here = allBlocks().filter((b) => (b.P === P || b.home === P) && visible(b));
+            if (!here.length && !pageAdds.length && P.bg.kind === "orig") continue;
             const pg = doc.getPage(P.i);
             if (P.bg.kind !== "orig") {
                 const full = rect(P, 0, 0, P.W, P.H);
@@ -535,11 +857,20 @@ export async function openPdfEditor(host, opts) {
                     pg.drawImage(await doc.embedJpg(cv.toDataURL("image/jpeg", 0.9)), full);
                 }
             }
-            for (const ln of lines) {
-                if (P.bg.kind === "orig") pg.drawRectangle({ ...rect(P, ln.x - 1.5, ln.top - 1, ln.w + 4, ln.h * 1.18 + 2.5), color: col(ln.bg) });
-                const [bx, by] = pt(P, ln.x, ln.base);
-                const [ex] = pt(P, ln.x + Math.max(ln.w, ln.node.offsetWidth), ln.base);
-                await drawRuns(pg, runsOf(ln.node), bx, by, Math.abs(ex - bx), ln.node.style.textAlign);
+            if (P.comp && P.bg.kind === "orig") {
+                // page recomposée (texte qui a poussé la suite) : la page est redessinée en image nette
+                const R2 = 2.5, vp2 = P.page.getViewport({ scale: K * R2 });
+                const src = el("canvas", { width: Math.round(vp2.width), height: Math.round(vp2.height) });
+                await P.page.render({ canvasContext: src.getContext("2d"), viewport: vp2 }).promise;
+                const cv = el("canvas", { width: src.width, height: src.height });
+                const c = cv.getContext("2d"); c.drawImage(src, 0, 0);
+                composeInto(c, P, () => src, src.width / P.W);
+                pg.drawImage(await doc.embedJpg(cv.toDataURL("image/jpeg", 0.92)), rect(P, 0, 0, P.W, P.H));
+            }
+            for (const b of here) if (b.home === P && P.bg.kind === "orig" && !(P.comp && !b.fixed)) pg.drawRectangle({ ...rect(P, b.x - 1.5, b.top - 1, b.w + 4, b.bottom - b.top + 2.5), color: col(b.bg) });
+            for (const b of here) if (b.P === P) for (const f of fragments(b.node, P.el)) {
+                const [bx, by] = pt(P, f.x, f.base);
+                await drawRuns(pg, [{ text: f.text, fam: f.fam, bold: f.bold, italic: f.italic, size: f.size, color: f.color, u: f.u }], bx, by, 0, "");
             }
             for (const a of pageAdds) {
                 const x = a.node.offsetLeft, y = a.node.offsetTop, w = a.node.offsetWidth, h = a.node.offsetHeight;
@@ -568,24 +899,21 @@ export async function openPdfEditor(host, opts) {
         let html = "";
         for (const P of pages) {
             if (P.i) html += '<hr class="pb">';
-            const lines = P.lines.filter((l) => l.node.textContent.trim());
-            const sizes = lines.map((l) => l.h).sort((a, b) => a - b);
+            const bl = allBlocks().filter((b) => b.P === P && b.node.textContent.trim()).sort((a, b) => parseFloat(a.node.style.top) - parseFloat(b.node.style.top));
+            const sizes = bl.map((b) => b.lines[0].h).sort((a, b) => a - b);
             const med = sizes[Math.floor(sizes.length / 2)] || 12;
-            let para = null;
-            const close = () => { if (para) { html += `<${para.tag} style="margin:0 0 ${Math.round(med * 0.5)}px;${para.align}">${para.html}</${para.tag}>`; para = null; } };
-            for (let j = 0; j < lines.length; j++) {
-                const l = lines[j];
-                const inner = l.edited || !fromPdf ? l.node.innerHTML.replace(/--c:([^;"]+)/g, "color:$1") : esc(l.text);
-                const tag = l.h > med * 1.35 ? "h2" : "p";
-                const styleRun = fromPdf ? `font-size:${Math.round((l.h / K) * 2) / 2}pt;${l.bold ? "font-weight:700;" : ""}${l.italic ? "font-style:italic;" : ""}font-family:${l.fam.split(",")[0]}` : "";
-                const centered = Math.abs(l.x + l.w / 2 - P.W / 2) < P.W * 0.06 && l.w < P.W * 0.7;
-                const prev = lines[j - 1];
-                const join = para && prev && para.tag === tag && Math.abs(prev.x - l.x) < l.h * 1.2 && l.top - prev.base < l.h * 1.1 && Math.abs(prev.h - l.h) < l.h * 0.2 && !centered;
-                if (!join) { close(); para = { tag, html: "", align: centered ? "text-align:center" : "" }; }
-                else para.html += " ";
-                para.html += `<span style="${styleRun}">${inner}</span>`;
+            for (const b of bl) {
+                const h = b.lines[0].h;
+                const tag = h > med * 1.35 ? "h2" : "p";
+                const align = b.node.style.textAlign || (b.center ? "center" : "");
+                const fam = fromPdf ? `font-family:${b.fam.split(",")[0]};` : "";
+                for (const it of b.node.querySelectorAll(":scope > div, :scope > p")) {
+                    if (!it.textContent.trim()) continue;
+                    html += `<${tag} style="margin:0 0 ${Math.round(med * 0.5)}px;${align ? "text-align:" + align : ""}"><span style="${fam}">${it.innerHTML.replace(/--c:([^;"]+)/g, "color:$1")}</span></${tag}>`;
+                }
+                const loose = [...b.node.childNodes].filter((x) => x.nodeType === 3 && x.nodeValue.trim());
+                if (loose.length) html += `<p>${esc(loose.map((x) => x.nodeValue).join(" "))}</p>`;
             }
-            close();
         }
         await opts.onToWord(html.replace(/font-size:([\d.]+)px/g, (m, v) => `font-size:${Math.round((v / K) * 2) / 2}pt`), opts.name.replace(/\.(pdf|docx|pptx)$/i, "") + ".docx");
     }
@@ -594,6 +922,7 @@ export async function openPdfEditor(host, opts) {
     ro.observe(sh.stage);
     fit();
     if (!fromPdf) pages.forEach((P) => render(P));
+    for (const b of allBlocks()) b.h0 = b.node.offsetHeight;
     if (opts.state) apply(opts.state);
     last = JSON.stringify(serialize());
     if (pages[0]) render(pages[0]);
