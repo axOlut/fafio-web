@@ -1,4 +1,5 @@
 // FAFIO — version web (PWA) pour iPhone et tous les navigateurs. Mêmes écrans que l'application Android.
+import { banner } from "./ads.js";
 import "./util.js";
 import { icon } from "./ui/icons.js";
 import STR from "./i18n.js";
@@ -285,7 +286,8 @@ function home() {
             h("div", { class: "home-cards" },
                 card("c-create", "add", s("home_create"), "create"),
                 card("c-edit", "edit", s("file_title"), "file"),
-                card("c-scan", "scan", s("scan_title"), "scan")))));
+                card("c-scan", "scan", s("scan_title"), "scan"))),
+        banner()));
 }
 
 /** Page « Créer un document » : l'idée, les raccourcis, puis les catégories. */
@@ -308,7 +310,7 @@ function createScreen() {
                 h("button", { class: "ask-go", onClick: create }, s("ask_go"), h("span", { class: "flip", "aria-hidden": "true" }, icon("back"))))),
         h("div", { class: "chips ask-chips" }, quick),
         h("div", { class: "title-l" }, s("what_to_create")),
-        grid)));
+        grid, banner())));
 }
 
 function moduleScreen(id) {
@@ -322,7 +324,7 @@ function moduleScreen(id) {
             h("div", { class: "small", style: { color: ACCENT[id], marginTop: "2px" } }, s("export_formats", t.formats.map((f) => EXT[f].toUpperCase()).join(" · ")))),
         icon("chevron", "chev")));
     mount(h("div", { class: "screen" }, topbar(s("mod_" + MOD_STR[id]), () => go("create")),
-        h("div", { class: "scroll stack" }, h("div", { class: "muted" }, s("choose_doc_type")), list)));
+        h("div", { class: "scroll stack" }, h("div", { class: "muted" }, s("choose_doc_type")), list, banner())));
 }
 
 async function startDraft(type) { return newDraftWith(type, null); }

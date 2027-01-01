@@ -574,3 +574,5 @@ details.check li { margin: 3px 0; }
 .fmt-opt small { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .fmt-opt.on { border-color: var(--primary); background: var(--primary-soft); color: var(--on-primary-soft); }
 .fmt-ic { font-size: 30px; line-height: 1; width: 34px; text-align: center; }
+.ad-banner { width: 100%; max-width: 728px; min-height: 60px; margin: 12px auto 0; overflow: hidden; }
+.home4 .ad-banner { padding: 0 16px 12px; box-sizing: border-box; }
