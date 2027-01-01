@@ -1768,19 +1768,24 @@ async function previewScreen(id) {
 
 // ---------------------------------------------------------------- Crédits
 
-/** Achat de crédits : c'est le seul endroit où les montants en francs apparaissent. */
+/** Achat de crédits : c'est le seul endroit où les montants en francs apparaissent.
+ *  D'abord le nombre de crédits au choix (à partir de 4) ; les packs avec bonus sont repliés, sauf au moment d'un téléchargement. */
 function packButtons(missing = 0) {
     if (!Pro.online()) return [h("div", { class: "small muted" }, s("pro_buy_soon"))];
     // Au moment d'un téléchargement : le plus petit pack qui couvre ce qui manque passe en premier, mis en avant
     const best = missing > 0 ? (Pro.PACKS.find((p) => p.credits >= missing) || Pro.PACKS[Pro.PACKS.length - 1]) : null;
     const list = best ? [best, ...Pro.PACKS.filter((p) => p !== best)] : Pro.PACKS;
-    return [...list.map((p) => h("button", { class: p === best ? "btn" : "btn ghost", style: { width: "100%" }, onClick: async () => {
+    const tiles = list.map((p) => h("button", { class: "pack-tile" + (p === best ? " best" : ""), onClick: async () => {
         try { await Pro.buy(p.id); } catch (e) { toast(s("pro_code_error", e.message)); }
-    } }, s("pro_pack", String(p.credits), String(p.price)) + (p === best ? " · " + s("pack_best") : ""))), customBuy(missing),
+    } }, h("b", {}, String(p.credits)), h("span", {}, s("credits_word")), h("small", {}, p.price + " F"), p === best ? h("em", {}, s("pack_best")) : null));
+    const packs = h("details", { class: "packs", open: missing > 0 ? true : null },
+        h("summary", {}, s("packs_title")),
+        h("div", { class: "pack-grid" }, tiles),
         // Pack Mémoire acheté hors d'un mémoire (par exemple pour l'application Android) : un code est donné à la fin
         h("button", { class: "btn ghost memo-buy", style: { width: "100%" }, onClick: async () => {
             try { await Pro.buyMemo(""); } catch (e) { toast(s("pro_code_error", e.message)); }
-        } }, s("memo_buy_line"))];
+        } }, s("memo_buy_line")));
+    return [customBuy(missing), packs];
 }
 
 /** Pack Mémoire payé hors d'un mémoire : on montre le code à entrer dans l'application (ou à utiliser ici). */
@@ -1815,7 +1820,7 @@ function customBuy(missing = 0) {
     input.addEventListener("input", draw);
     btn.addEventListener("click", async () => { try { await Pro.buy("custom", n()); } catch (e) { toast(s("pro_code_error", e.message)); } });
     draw();
-    return h("div", { class: "custom-buy" }, h("div", { class: "small", style: { fontWeight: "700" } }, s("custom_title")),
+    return h("div", { class: "custom-buy" }, h("div", { class: "small", style: { fontWeight: "700" } }, s("custom_title2")),
         h("div", { class: "row", style: { gap: "8px" } }, input, btn), note);
 }
 
@@ -1828,26 +1833,36 @@ function creditChip() {
     return chip;
 }
 
-/** Recharge depuis l'accueil : solde, packs, nombre au choix, code de recharge. */
-function buyDialog() {
-    const back = h("div", { class: "dialog-back" });
-    const close = () => { back.remove(); if (location.hash.replace("#/", "") === "" || location.hash === "#/home") home(); };
+/** Recharge (accueil et Paramètres) : solde, nombre au choix, packs repliés, code de recharge replié. */
+function buyDialog(onDone) {
     const code = codeField(s("pro_code_label"));
-    back.appendChild(h("div", { class: "dialog wide", role: "dialog" }, h("h3", {}, s("recharge")),
-        h("div", { class: "stack-s" },
-            h("div", { class: "title-m", style: { color: "var(--primary)" } }, s("credits_have", Pro.credits())),
-            h("div", { class: "small muted", style: { marginTop: "6px" } }, s("pro_buy_title")), ...packButtons(),
-            h("div", { class: "small muted", style: { marginTop: "6px" } }, s("pro_code_label")), code,
-            h("button", { class: "btn soft", style: { width: "100%" }, onClick: async () => {
-                if (!code.value.trim()) return;
-                try { const k = await Pro.redeem(code.value); toast(s("pro_code_ok", k)); close(); } catch (e) { toast(s("pro_code_error", e.message)); }
-            } }, s("pro_code_btn")),
-            Pro.TEST_MODE ? h("button", { class: "btn soft", style: { width: "100%" }, onClick: async () => {
-                try { await Pro.testCredits(); toast(s("pro_test_ok")); close(); } catch (e) { toast(s("pro_code_error", e.message)); }
-            } }, s("pro_test_add")) : null),
-        h("div", { class: "actions" }, h("button", { onClick: close }, s("cancel")))));
+    const { back, close } = sheetDialog(s("recharge"), [
+        h("div", { class: "buy-balance" }, h("span", { class: "coin", "aria-hidden": "true" }, "✦"), h("b", {}, String(Pro.credits())), h("span", { class: "muted" }, s("credits_word"))),
+        ...packButtons(),
+        h("details", { class: "packs" }, h("summary", {}, s("pro_code_label")),
+            h("div", { class: "stack-s", style: { marginTop: "10px" } }, code,
+                h("button", { class: "btn soft", style: { width: "100%" }, onClick: async () => {
+                    if (!code.value.trim()) return;
+                    try { const k = await Pro.redeem(code.value); toast(s("pro_code_ok", k)); close(); } catch (e) { toast(s("pro_code_error", e.message)); }
+                } }, s("pro_code_btn")))),
+        Pro.TEST_MODE ? h("button", { class: "btn soft", style: { width: "100%" }, onClick: async () => {
+            try { await Pro.testCredits(); toast(s("pro_test_ok")); close(); } catch (e) { toast(s("pro_code_error", e.message)); }
+        } }, s("pro_test_add")) : null,
+    ], () => { if (onDone) onDone(); else if (location.hash.replace("#/", "") === "" || location.hash === "#/home") home(); });
+    return back;
+}
+
+/** Fenêtre simple (titre, contenu, Fermer) ; se ferme au toucher à côté, avec Échap ou en changeant d'écran. */
+function sheetDialog(title, nodes, onClose) {
+    const back = h("div", { class: "dialog-back" });
+    let done = false;
+    const close = () => { if (done) return; done = true; back.remove(); removeEventListener("hashchange", close); if (onClose) onClose(); };
+    back.appendChild(h("div", { class: "dialog wide", role: "dialog", "aria-label": title }, h("h3", {}, title),
+        h("div", { class: "stack-s" }, nodes), h("div", { class: "actions" }, h("button", { onClick: close }, s("close")))));
     back.addEventListener("click", (e) => { if (e.target === back) close(); });
+    addEventListener("hashchange", close);
     document.body.appendChild(back);
+    return { back, close };
 }
 
 const shareUrl = () => location.origin + location.pathname;
@@ -1906,15 +1921,15 @@ function creditsDialog(need, have) {
 }
 
 /** Accès personnalisé aux crédits : un identifiant et un code secret choisis, faciles à retenir (les documents restent sur l'appareil). */
-function accessCard() {
-    const box = h("div", { class: "card stack-s", id: "access-card" });
+function accessCard(inSheet = false) {
+    const box = h("div", { class: "stack-s", id: "access-card" });
     const draw = (mode = "") => {
         const hd = Pro.handle();
         if (hd) {
             const cur = h("input", { class: "input", type: "password", placeholder: s("acct_current_ph"), autocomplete: "current-password" });
             const next = h("input", { class: "input", type: "password", placeholder: s("acct_secret_ph"), autocomplete: "new-password" });
             box.replaceChildren(
-                h("div", { class: "title-m" }, s("acct_title")),
+                ...(inSheet ? [] : [h("div", { class: "title-m" }, s("acct_title"))]),
                 h("div", { class: "small" }, s("acct_on", "@" + hd)),
                 h("div", { class: "small muted" }, s("acct_on_sub")),
                 mode === "secret"
@@ -1941,7 +1956,7 @@ function accessCard() {
             } catch (e) { toast(s("pro_code_error", e.message)); }
         };
         box.replaceChildren(
-            h("div", { class: "title-m" }, s("acct_title")),
+            ...(inSheet ? [] : [h("div", { class: "title-m" }, s("acct_title"))]),
             h("div", { class: "small muted" }, s("acct_explain")),
             mode ? h("div", { class: "stack-s" }, handleIn, secretIn, mode === "create" ? confirmIn : null,
                 mode === "create" ? h("div", { class: "small muted" }, s("acct_keep")) : null,
@@ -2037,36 +2052,96 @@ function settings() {
     const themes = [["system", s("theme_system")], ["light", s("theme_light")], ["dark", s("theme_dark")]];
     const curL = Settings.get("lang", "system"), curT = Settings.get("theme", "system");
     const row = (ic, title, sub, onClick) => h("button", { class: "setting", onClick },
-        h("div", { class: "bubble", style: { background: "var(--primary-soft)", color: "var(--on-primary-soft)", width: "40px", height: "40px" } }, icon(ic)),
-        h("div", { class: "grow" }, h("div", { class: "title-m", style: { fontSize: "15px" } }, title), h("div", { class: "small muted" }, sub)), icon("chevron", "chev"));
+        h("div", { class: "bubble set-ic", "aria-hidden": "true" }, icon(ic)),
+        h("div", { class: "grow" }, h("div", { class: "set-t" }, title), sub ? h("div", { class: "small muted" }, sub) : null), icon("chevron", "chev"));
+    const group = (label, ...rows) => [h("div", { class: "section-label" }, label), h("div", { class: "card set-group" }, rows.filter(Boolean))];
+    const st = Pro.state();
+    const bal = h("b", {}, String(st.credits || 0));
+    const hd = Pro.handle();
     const mail = `mailto:${CONTACT.email}?subject=${encodeURIComponent(s("email_subject"))}`;
     const round = (href, color, ic, l) => h("a", { class: "contact", href, target: href.startsWith("http") ? "_blank" : null, rel: "noopener" },
         h("div", { class: "round", style: { background: color } }, icon(ic)), l);
-    mount(h("div", { class: "screen" }, topbar(s("settings"), () => go("home")), h("div", { class: "scroll" },
-        installTip(), referralBanner(),
-        h("div", { class: "section-label" }, s("section_preferences")),
-        h("div", { class: "card", style: { padding: "4px 16px" } },
+    const codeSheet = () => {
+        const code = codeField(s("pro_code_label"));
+        const { close } = sheetDialog(s("code_have"), [h("div", { class: "small muted" }, s("code_have_sub")), code,
+            h("button", { class: "btn", style: { width: "100%" }, onClick: async () => {
+                if (!code.value.trim()) return;
+                if (!Pro.online()) { toast(s("pro_offline")); return; }
+                try { toast(s("pro_code_ok", await Pro.redeem(code.value))); close(); } catch (e) { toast(s("pro_code_error", e.message)); }
+            } }, s("pro_code_btn"))], settings);
+        code.focus();
+    };
+    mount(h("div", { class: "screen" }, topbar(s("settings"), () => go("home")), h("div", { class: "scroll set-scroll" },
+        // Solde et recharge
+        h("div", { class: "card set-hero" },
+            h("div", { class: "set-bal" }, h("span", { class: "coin", "aria-hidden": "true" }, "✦"), bal, h("span", { class: "muted" }, s("credits_word"))),
+            h("div", { class: "small muted" }, hd ? s("acct_on", "@" + hd) : s("set_no_account")),
+            h("div", { class: "row set-hero-btns" },
+                h("button", { class: "btn", onClick: () => buyDialog(settings) }, s("recharge")),
+                h("button", { class: "btn soft", onClick: codeSheet }, s("code_have")))),
+        ...group(s("set_account"),
+            row("key", s("acct_title"), hd ? "@" + hd : s("set_acct_sub"), () => sheetDialog(s("acct_title"), [accessCard(true)], settings)),
+            row("share", s("ref_title"), st.ref ? s("set_ref_sub", st.ref) : s("set_ref_sub0"), () => referralSheet()),
+            row("shield", s("backup_title"), s("set_backup_sub"), () => backupSheet()),
+            row("info", s("set_prices"), s("set_prices_sub"), () => sheetDialog(s("set_prices"), [h("p", { class: "muted", style: { margin: 0 } }, s("credits_rule"))]))),
+        ...group(s("section_preferences"),
             row("translate", s("language"), langs.find((x) => x[0] === curL)[1], () => choiceDialog(s("language"), langs, curL, (v) => { Settings.set("lang", v); applyPrefs(); settings(); })),
-            row("palette", s("theme"), themes.find((x) => x[0] === curT)[1], () => choiceDialog(s("theme"), themes, curT, (v) => { Settings.set("theme", v); applyPrefs(); settings(); }))),
-        h("div", { class: "section-label" }, s("pro_section")),
-        creditsCard(),
-        accessCard(),
-        isStandalone() ? null : h("div", { class: "section-label" }, s("install_app")),
-        isStandalone() ? null : h("div", { class: "card" }, h("div", { class: "muted small", style: { marginBottom: "10px" } }, s("install_hint")), installButton()),
-        h("div", { class: "section-label" }, s("section_help")),
-        h("div", { class: "card", style: { padding: "4px 16px" } },
+            row("palette", s("theme"), themes.find((x) => x[0] === curT)[1], () => choiceDialog(s("theme"), themes, curT, (v) => { Settings.set("theme", v); applyPrefs(); settings(); })),
+            isStandalone() ? null : row("download", s("install_app"), s("set_install_sub"), () => sheetDialog(s("install_app"), [h("div", { class: "muted small" }, s("install_hint")), installButton()]))),
+        ...group(s("section_help"),
             row("help", s("faq"), s("faq_sub"), () => go("faq")),
+            row("letter", s("section_contact"), s("set_contact_sub"), () => sheetDialog(s("section_contact"), [h("div", { class: "muted", style: { textAlign: "center" } }, s("contact_hint")),
+                h("div", { class: "contacts" },
+                    round(mail, "#4F46E5", "letter", s("contact_email")),
+                    round(`https://wa.me/${CONTACT.whatsapp}`, "#25D366", "chat", s("contact_whatsapp")),
+                    round(`tel:${CONTACT.phone}`, "#0EA5E9", "call", s("contact_call")))])),
             row("info", s("about"), s("about_sub"), () => go("about"))),
-        h("div", { class: "section-label" }, s("section_contact")),
-        h("div", { class: "card" }, h("div", { class: "muted", style: { textAlign: "center" } }, s("contact_hint")),
-            h("div", { class: "contacts" },
-                round(mail, "#4F46E5", "letter", s("contact_email")),
-                round(`https://wa.me/${CONTACT.whatsapp}`, "#25D366", "chat", s("contact_whatsapp")),
-                round(`tel:${CONTACT.phone}`, "#0EA5E9", "call", s("contact_call")))),
-        h("div", { class: "small muted", style: { textAlign: "center", margin: "18px 0 6px" } }, s("version", VERSION + " (web)")),
+        h("div", { class: "small muted", style: { textAlign: "center", margin: "22px 0 6px" } }, s("version", VERSION + " (web)")),
         h("div", { class: "small", style: { textAlign: "center", marginBottom: "18px", display: "flex", gap: "16px", justifyContent: "center", flexWrap: "wrap" } },
             h("a", { href: privacyUrl(), target: "_blank", rel: "noopener" }, s("privacy")),
             h("a", { href: termsUrl(), target: "_blank", rel: "noopener" }, s("terms"))))));
+    if (focusRef) { focusRef = false; setTimeout(referralSheet, 200); }
+    if (Pro.online()) Pro.refresh().then(() => { bal.textContent = String(Pro.state().credits || 0); }).catch(() => {});
+}
+
+/** Parrainage : mon code à partager, et le code d'un ami (tant qu'il peut encore être saisi). */
+function referralSheet() {
+    const st = Pro.state();
+    let friendBtn = null;
+    const friend = refField((ok) => { if (friendBtn) friendBtn.disabled = !ok; });
+    friend.id = "ref-field";
+    const { close } = sheetDialog(s("ref_title"), [
+        h("div", { class: "small muted" }, s("ref_explain")),
+        st.ref ? h("div", { class: "code-box" }, st.ref) : null,
+        h("button", { class: "btn", style: { width: "100%" }, onClick: shareReferral }, icon("share"), s("ref_invite")),
+        st.canRefer !== false ? h("div", { class: "small muted", style: { marginTop: "8px" } }, s("ref_friend_title")) : null,
+        st.canRefer !== false ? friend : null,
+        st.canRefer !== false ? (friendBtn = h("button", { class: "btn soft", style: { width: "100%" }, disabled: true, onClick: async () => {
+            if (!Pro.online()) { toast(s("pro_offline")); return; }
+            if (friend.value.length < 3) return;
+            try { await Pro.referral(friend.value); toast(s("ref_ok")); close(); } catch (e) { toast(s("pro_code_error", e.message)); }
+        } }, s("ref_friend_btn"))) : null,
+    ], settings);
+    if (st.canRefer !== false) setTimeout(() => friend.focus({ preventScroll: true }), 150);
+}
+
+/** Code de sauvegarde : affiché en grand avec « Copier » ; la restauration est repliée. */
+function backupSheet() {
+    const restoreIn = codeField("FAF-XXXX-XXXX-XXXX-XXXX");
+    const { close } = sheetDialog(s("backup_title"), [
+        h("div", { class: "small muted" }, s("backup_explain")),
+        h("div", { class: "backup-box" }, h("code", {}, Pro.backupCode()),
+            h("button", { class: "btn soft small-btn", onClick: async () => {
+                try { await navigator.clipboard.writeText(Pro.backupCode()); toast(s("backup_copied")); } catch (e) { toast(Pro.backupCode()); }
+            } }, s("copy"))),
+        h("details", { class: "packs" }, h("summary", {}, s("restore_title")),
+            h("div", { class: "stack-s", style: { marginTop: "10px" } }, restoreIn,
+                h("button", { class: "btn ghost", style: { width: "100%" }, onClick: async () => {
+                    if (!restoreIn.value.trim()) return;
+                    if (!Pro.online()) { toast(s("pro_offline")); return; }
+                    try { await Pro.restore(restoreIn.value); toast(s("restore_ok")); close(); } catch (e) { toast(s("pro_code_error", e.message)); }
+                } }, s("restore_btn")))),
+    ], settings);
 }
 
 /** Politique de confidentialité (site axOlut), dans la langue de l'application. */
